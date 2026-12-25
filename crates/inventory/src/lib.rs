@@ -7,6 +7,7 @@ use cleanzo_domain::*;
 use cleanzo_platform::{dir, fs, packages, path::is_within, process, registry, tree};
 use cleanzo_rules::Base;
 use cleanzo_safety::{Policy, Purpose, is_sensitive_name, is_shared_folder};
+use rayon::prelude::*;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -152,38 +153,40 @@ pub fn leftovers(inv: &Inventory, observed: &[(String, String, String)], policy:
         }
     }
 
+    let mut folders = vec![];
     for base in [&f.local, &f.roaming, &f.local_low] {
         for e in dir::read(base).unwrap_or_default() {
-            if job.cancelled() {
-                return out;
-            }
             let Some(name) = e.name.to_str() else { continue };
             let path = base.join(name);
-            if !e.is_dir() || e.is_reparse() || is_shared_folder(name) || inv.hinted(name) {
-                continue;
-            }
-            if out.iter().any(|l| is_within(&l.path, &path)) {
-                continue;
-            }
-            let key = normalize(name);
-            let seen = observed.iter().find(|(k, ..)| *k == key && !installed.contains(k.as_str()));
-            let found = if let Some((_, app, publisher)) = seen {
-                let evidence = vec!["Cleanzo saw this app installed earlier".into(), "The folder has exactly the app's name".into()];
-                inspect(inv, policy, path, app, publisher, Confidence::High, evidence)
-            } else {
-                inspect(inv, policy, path, name, "", Confidence::Low, vec!["No installed app matches this name".into()])
-                    .filter(|l| l.facts.bytes >= UNKNOWN_MIN_BYTES)
-                    .map(|mut l| {
-                        l.blocked = Some("Not enough evidence to know which app owns this folder.".into());
-                        l
-                    })
-            };
-            if let Some(l) = found {
-                job.add(1, l.facts.bytes);
-                out.push(l);
+            let skip = !e.is_dir() || e.is_reparse() || is_shared_folder(name) || inv.hinted(name);
+            if !skip && !out.iter().any(|l| is_within(&l.path, &path)) {
+                folders.push((name.to_owned(), path));
             }
         }
     }
+    let found: Vec<_> = folders
+        .into_par_iter()
+        .filter(|_| !job.cancelled())
+        .filter_map(|(name, path)| {
+            let key = normalize(&name);
+            let seen = observed.iter().find(|(k, ..)| *k == key && !installed.contains(k.as_str()));
+            let l = if let Some((_, app, publisher)) = seen {
+                let evidence = vec!["Cleanzo saw this app installed earlier".into(), "The folder has exactly the app's name".into()];
+                inspect(inv, policy, path, app, publisher, Confidence::High, evidence)?
+            } else {
+                let evidence = vec!["No installed app matches this name".into()];
+                let mut l = inspect(inv, policy, path, &name, "", Confidence::Low, evidence)?;
+                if l.facts.bytes < UNKNOWN_MIN_BYTES {
+                    return None;
+                }
+                l.blocked = Some("Not enough evidence to know which app owns this folder.".into());
+                l
+            };
+            job.add(1, l.facts.bytes);
+            Some(l)
+        })
+        .collect();
+    out.extend(found);
     out.sort_by_key(|l| (l.blocked.is_some(), std::cmp::Reverse(l.facts.bytes)));
     out
 }

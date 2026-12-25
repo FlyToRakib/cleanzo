@@ -100,10 +100,19 @@ impl Engine {
         Ok(Arc::new(Self { disabled, ..engine }))
     }
 
-    /// Always built from current exclusions, so a new exclusion applies to existing plans too.
+    /// For every change. Built from current exclusions, so a new one applies to existing plans.
     fn policy(&self) -> Result<Policy> {
+        self.build_policy(self.confine.clone())
+    }
+
+    /// For looking only. Confinement limits changes, not reading.
+    fn scan_policy(&self) -> Result<Policy> {
+        self.build_policy(None)
+    }
+
+    fn build_policy(&self, confine: Option<PathBuf>) -> Result<Policy> {
         let ex = self.store.exclusions().map_err(db)?.into_iter().map(|e| e.path.into()).collect();
-        Ok(Policy::new(self.folders.clone(), self.data_dir.clone(), ex, self.confine.clone()))
+        Ok(Policy::new(self.folders.clone(), self.data_dir.clone(), ex, confine))
     }
 
     /// Pending Windows updates on the test machine must not decide sandbox results.
@@ -210,7 +219,7 @@ impl Engine {
     }
 
     fn scan(&self, kind: ScanKind, roots: &[PathBuf], job: &JobToken, started: std::time::Instant) -> Result<Session> {
-        let policy = self.policy()?;
+        let policy = self.scan_policy()?;
         let read = |e: std::io::Error| AppError::Internal(format!("Could not read that location: {e}"));
         Ok(match kind {
             ScanKind::Smart | ScanKind::Deep => {
