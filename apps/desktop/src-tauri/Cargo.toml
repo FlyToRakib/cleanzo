@@ -1,0 +1,23 @@
+[package]
+name = "cleanzo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Safety-first storage cleaner for Windows"
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+cleanzo-domain.workspace = true
+cleanzo-engine.workspace = true
+cleanzo-platform.workspace = true
+tauri = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tracing.workspace = true
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

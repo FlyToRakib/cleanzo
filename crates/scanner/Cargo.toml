@@ -1,0 +1,19 @@
+[package]
+name = "cleanzo-scanner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cleanzo-domain.workspace = true
+cleanzo-platform.workspace = true
+cleanzo-safety.workspace = true
+cleanzo-rules.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

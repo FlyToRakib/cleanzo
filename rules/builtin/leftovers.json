@@ -1,0 +1,287 @@
+[
+ {
+  "name": "Discord",
+  "publisher": "Discord Inc.",
+  "names": [
+   "discord"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "discord"
+   ]
+  ]
+ },
+ {
+  "name": "Slack",
+  "publisher": "Slack Technologies",
+  "names": [
+   "slack"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Slack"
+   ]
+  ]
+ },
+ {
+  "name": "Zoom",
+  "publisher": "Zoom Communications",
+  "names": [
+   "zoom"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Zoom"
+   ]
+  ]
+ },
+ {
+  "name": "Spotify",
+  "publisher": "Spotify AB",
+  "names": [
+   "spotify"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Spotify"
+   ],
+   [
+    "local",
+    "Spotify"
+   ]
+  ]
+ },
+ {
+  "name": "Postman",
+  "publisher": "Postman",
+  "names": [
+   "postman"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Postman"
+   ]
+  ]
+ },
+ {
+  "name": "Notion",
+  "publisher": "Notion Labs",
+  "names": [
+   "notion"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Notion"
+   ]
+  ]
+ },
+ {
+  "name": "Figma",
+  "publisher": "Figma",
+  "names": [
+   "figma"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Figma"
+   ],
+   [
+    "local",
+    "Figma"
+   ]
+  ]
+ },
+ {
+  "name": "GitHub Desktop",
+  "publisher": "GitHub",
+  "names": [
+   "githubdesktop",
+   "github desktop"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "GitHub Desktop"
+   ]
+  ]
+ },
+ {
+  "name": "Skype",
+  "publisher": "Microsoft",
+  "names": [
+   "skype"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Skype"
+   ]
+  ]
+ },
+ {
+  "name": "OBS Studio",
+  "publisher": "OBS Project",
+  "names": [
+   "obsstudio",
+   "obs studio"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "obs-studio"
+   ]
+  ]
+ },
+ {
+  "name": "VLC media player",
+  "publisher": "VideoLAN",
+  "names": [
+   "vlc",
+   "videolan"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "vlc"
+   ]
+  ]
+ },
+ {
+  "name": "Audacity",
+  "publisher": "Audacity Team",
+  "names": [
+   "audacity"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "audacity"
+   ],
+   [
+    "local",
+    "Audacity"
+   ]
+  ]
+ },
+ {
+  "name": "GIMP",
+  "publisher": "The GIMP Team",
+  "names": [
+   "gimp"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "GIMP"
+   ],
+   [
+    "local",
+    "GIMP"
+   ]
+  ]
+ },
+ {
+  "name": "Blender",
+  "publisher": "Blender Foundation",
+  "names": [
+   "blender"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "Blender Foundation"
+   ]
+  ]
+ },
+ {
+  "name": "qBittorrent",
+  "publisher": "The qBittorrent project",
+  "names": [
+   "qbittorrent"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "qBittorrent"
+   ],
+   [
+    "local",
+    "qBittorrent"
+   ]
+  ]
+ },
+ {
+  "name": "HandBrake",
+  "publisher": "HandBrake Team",
+  "names": [
+   "handbrake"
+  ],
+  "folders": [
+   [
+    "roaming",
+    "HandBrake"
+   ]
+  ]
+ },
+ {
+  "name": "FileZilla",
+  "publisher": "FileZilla Project",
+  "names": [
+   "filezilla"
+  ],
+  "folders": [
+   [
+    "local",
+    "FileZilla"
+   ]
+  ]
+ },
+ {
+  "name": "Notepad++",
+  "publisher": "Notepad++ Team",
+  "names": [
+   "notepad++",
+   "notepadplusplus"
+  ],
+  "folders": [
+   [
+    "local",
+    "Notepad++"
+   ]
+  ]
+ },
+ {
+  "name": "Epic Games Launcher",
+  "publisher": "Epic Games",
+  "names": [
+   "epicgameslauncher",
+   "epic games launcher"
+  ],
+  "folders": [
+   [
+    "local",
+    "EpicGamesLauncher"
+   ]
+  ]
+ },
+ {
+  "name": "ShareX",
+  "publisher": "ShareX Team",
+  "names": [
+   "sharex"
+  ],
+  "folders": [
+   [
+    "local",
+    "ShareX"
+   ]
+  ]
+ }
+]

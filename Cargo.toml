@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "LicenseRef-Proprietary"
+repository = "https://github.com/FlyToRakib/cleanzo"
+
+[workspace.dependencies]
+cleanzo-domain = { path = "crates/domain" }
+cleanzo-platform = { path = "crates/platform" }
+cleanzo-safety = { path = "crates/safety" }
+cleanzo-rules = { path = "crates/rules" }
+cleanzo-scanner = { path = "crates/scanner" }
+cleanzo-duplicates = { path = "crates/duplicates" }
+cleanzo-inventory = { path = "crates/inventory" }
+cleanzo-persistence = { path = "crates/persistence" }
+cleanzo-cleanup = { path = "crates/cleanup" }
+cleanzo-engine = { path = "crates/engine" }
+blake3 = "1.8"
+parking_lot = "0.12"
+proptest = "1.12"
+rayon = "1.12"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3.27"
+thiserror = "2"
+tracing = "0.1"
+ts-rs = { version = "12", features = ["serde-compat", "no-serde-warnings"] }
+uuid = { version = "1", features = ["v4"] }
+winreg = "0.55"
+windows = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_ProcessStatus",
+  "Win32_System_SystemInformation", "Win32_System_Ioctl", "Management_Deployment", "ApplicationModel", "Foundation_Collections",
+  "Storage", "Foundation",
+] }
+windows-core = "0.61"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "unwind"
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"

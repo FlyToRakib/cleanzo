@@ -1,0 +1,36 @@
+[package]
+name = "cleanzo-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cleanzo-domain.workspace = true
+cleanzo-platform.workspace = true
+cleanzo-safety.workspace = true
+cleanzo-rules.workspace = true
+cleanzo-scanner.workspace = true
+cleanzo-duplicates.workspace = true
+cleanzo-inventory.workspace = true
+cleanzo-persistence.workspace = true
+cleanzo-cleanup.workspace = true
+parking_lot.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Tests that create and delete files. Off by default so they never run on a personal PC.
+sandbox-tests = []
+
+[[test]]
+name = "sandbox"
+required-features = ["sandbox-tests"]

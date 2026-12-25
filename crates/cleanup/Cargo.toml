@@ -1,0 +1,19 @@
+[package]
+name = "cleanzo-cleanup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cleanzo-domain.workspace = true
+cleanzo-platform.workspace = true
+cleanzo-safety.workspace = true
+cleanzo-persistence.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

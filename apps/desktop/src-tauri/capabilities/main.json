@@ -1,0 +1,41 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The only window. No file system, shell or HTTP access.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-dashboard",
+    "allow-get-disk-health",
+    "allow-start-scan",
+    "allow-cancel-job",
+    "allow-get-job",
+    "allow-get-scan-summary",
+    "allow-get-candidate-items",
+    "allow-get-analysis",
+    "allow-get-folder",
+    "allow-get-large-files",
+    "allow-get-duplicates",
+    "allow-reveal-item",
+    "allow-open-tool",
+    "allow-create-plan",
+    "allow-execute-plan",
+    "allow-get-report",
+    "allow-prepare-empty-bin",
+    "allow-empty-bin",
+    "allow-get-quarantine",
+    "allow-restore-entries",
+    "allow-purge-entries",
+    "allow-get-history",
+    "allow-clear-history",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-get-exclusions",
+    "allow-pick-exclusion",
+    "allow-remove-exclusion",
+    "allow-pick-folder"
+  ]
+}
