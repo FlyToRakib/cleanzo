@@ -1,0 +1,19 @@
+[package]
+name = "cleanzo-inventory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cleanzo-domain.workspace = true
+cleanzo-platform.workspace = true
+cleanzo-safety.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+cleanzo-rules.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

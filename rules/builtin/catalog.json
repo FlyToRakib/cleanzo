@@ -1,0 +1,555 @@
+{
+ "schema": 1,
+ "version": 1,
+ "rules": [
+  {
+   "id": "user-temp",
+   "version": 1,
+   "title": "Old temporary files",
+   "owner": "Windows",
+   "category": "Temporary files",
+   "risk": "safe",
+   "why": "Programs left these behind in your Temp folder. Nothing in each item has changed for at least the minimum age.",
+   "impact": "None expected. Programs create new temporary files when they need them.",
+   "base": "local",
+   "paths": [
+    "Temp"
+   ],
+   "minAgeDays": 7,
+   "idleGroups": true,
+   "deferDuringInstall": true,
+   "source": "Windows Temp folder convention; same location as Storage Sense"
+  },
+  {
+   "id": "directx-shader",
+   "version": 1,
+   "title": "DirectX shader cache",
+   "owner": "Windows",
+   "category": "Graphics cache",
+   "risk": "safe",
+   "why": "Windows rebuilds compiled shaders when a game or app needs them.",
+   "impact": "Some games may load a little slower once.",
+   "base": "local",
+   "paths": [
+    "D3DSCache"
+   ],
+   "minAgeDays": 7,
+   "source": "Listed by Windows Disk Cleanup as DirectX Shader Cache"
+  },
+  {
+   "id": "nvidia-shader",
+   "version": 1,
+   "title": "NVIDIA shader cache",
+   "owner": "NVIDIA",
+   "category": "Graphics cache",
+   "risk": "recommended",
+   "why": "The graphics driver rebuilds these compiled shaders.",
+   "impact": "Games may stutter briefly while shaders rebuild.",
+   "base": "local",
+   "paths": [
+    "NVIDIA/DXCache",
+    "NVIDIA/GLCache"
+   ],
+   "minAgeDays": 7,
+   "source": "NVIDIA driver shader cache folders"
+  },
+  {
+   "id": "amd-shader",
+   "version": 1,
+   "title": "AMD shader cache",
+   "owner": "AMD",
+   "category": "Graphics cache",
+   "risk": "recommended",
+   "why": "The graphics driver rebuilds these compiled shaders.",
+   "impact": "Games may stutter briefly while shaders rebuild.",
+   "base": "local",
+   "paths": [
+    "AMD/DxCache",
+    "AMD/DxcCache",
+    "AMD/GLCache"
+   ],
+   "minAgeDays": 7,
+   "source": "AMD driver shader cache folders"
+  },
+  {
+   "id": "intel-shader",
+   "version": 1,
+   "title": "Intel shader cache",
+   "owner": "Intel",
+   "category": "Graphics cache",
+   "risk": "recommended",
+   "why": "The graphics driver rebuilds these compiled shaders.",
+   "impact": "Games may stutter briefly while shaders rebuild.",
+   "base": "localLow",
+   "paths": [
+    "Intel/ShaderCache"
+   ],
+   "minAgeDays": 7,
+   "source": "Intel driver shader cache folder"
+  },
+  {
+   "id": "thumbnails",
+   "version": 1,
+   "title": "Thumbnail and icon cache",
+   "owner": "Windows",
+   "category": "System cache",
+   "risk": "recommended",
+   "why": "File Explorer rebuilds previews when you open a folder.",
+   "impact": "Previews load slower the first time. Files Explorer has open are skipped.",
+   "base": "local",
+   "paths": [
+    "Microsoft/Windows/Explorer"
+   ],
+   "files": [
+    "thumbcache_*.db",
+    "iconcache_*.db"
+   ],
+   "recursive": false,
+   "source": "Listed by Windows Disk Cleanup as Thumbnails"
+  },
+  {
+   "id": "inet-cache",
+   "version": 1,
+   "title": "Windows web cache",
+   "owner": "Windows",
+   "category": "System cache",
+   "risk": "recommended",
+   "why": "Copies of web content that Windows downloads again when needed.",
+   "impact": "Some older apps load web content slower once.",
+   "base": "local",
+   "paths": [
+    "Microsoft/Windows/INetCache/IE",
+    "Microsoft/Windows/INetCache/Low/IE"
+   ],
+   "minAgeDays": 1,
+   "source": "Listed by Windows Disk Cleanup as Temporary Internet Files"
+  },
+  {
+   "id": "crash-dumps",
+   "version": 1,
+   "title": "App crash dumps",
+   "owner": "Windows",
+   "category": "Diagnostics",
+   "risk": "recommended",
+   "why": "Memory snapshots saved when an app crashed.",
+   "impact": "You lose details that support staff could use to investigate old crashes.",
+   "base": "local",
+   "paths": [
+    "CrashDumps"
+   ],
+   "files": [
+    "*.dmp"
+   ],
+   "minAgeDays": 7,
+   "source": "Windows Error Reporting LocalDumps default folder"
+  },
+  {
+   "id": "error-reports",
+   "version": 1,
+   "title": "Windows error reports",
+   "owner": "Windows",
+   "category": "Diagnostics",
+   "risk": "recommended",
+   "why": "Reports about past app problems.",
+   "impact": "You lose details about old app problems.",
+   "base": "local",
+   "paths": [
+    "Microsoft/Windows/WER/ReportArchive",
+    "Microsoft/Windows/WER/ReportQueue"
+   ],
+   "minAgeDays": 7,
+   "source": "Listed by Windows Disk Cleanup as Windows Error Reports"
+  },
+  {
+   "id": "chrome-cache",
+   "version": 1,
+   "title": "Google Chrome cache",
+   "owner": "Google Chrome",
+   "category": "Browser cache",
+   "risk": "recommended",
+   "why": "Copies of web pages and images. Passwords, cookies, history and extensions are not included.",
+   "impact": "Websites load slower the first time you visit them again.",
+   "base": "local",
+   "paths": [
+    "Google/Chrome/User Data/Default/Cache",
+    "Google/Chrome/User Data/Default/Code Cache",
+    "Google/Chrome/User Data/Default/GPUCache",
+    "Google/Chrome/User Data/Default/DawnGraphiteCache",
+    "Google/Chrome/User Data/Default/DawnWebGPUCache",
+    "Google/Chrome/User Data/Profile */Cache",
+    "Google/Chrome/User Data/Profile */Code Cache",
+    "Google/Chrome/User Data/Profile */GPUCache",
+    "Google/Chrome/User Data/Profile */DawnGraphiteCache",
+    "Google/Chrome/User Data/Profile */DawnWebGPUCache",
+    "Google/Chrome/User Data/ShaderCache",
+    "Google/Chrome/User Data/GrShaderCache",
+    "Google/Chrome/User Data/GraphiteDawnCache"
+   ],
+   "closed": [
+    "chrome.exe"
+   ],
+   "source": "Chromium user data directory documentation"
+  },
+  {
+   "id": "edge-cache",
+   "version": 1,
+   "title": "Microsoft Edge cache",
+   "owner": "Microsoft Edge",
+   "category": "Browser cache",
+   "risk": "recommended",
+   "why": "Copies of web pages and images. Passwords, cookies, history and extensions are not included.",
+   "impact": "Websites load slower the first time you visit them again.",
+   "base": "local",
+   "paths": [
+    "Microsoft/Edge/User Data/Default/Cache",
+    "Microsoft/Edge/User Data/Default/Code Cache",
+    "Microsoft/Edge/User Data/Default/GPUCache",
+    "Microsoft/Edge/User Data/Default/DawnGraphiteCache",
+    "Microsoft/Edge/User Data/Default/DawnWebGPUCache",
+    "Microsoft/Edge/User Data/Profile */Cache",
+    "Microsoft/Edge/User Data/Profile */Code Cache",
+    "Microsoft/Edge/User Data/Profile */GPUCache",
+    "Microsoft/Edge/User Data/Profile */DawnGraphiteCache",
+    "Microsoft/Edge/User Data/Profile */DawnWebGPUCache",
+    "Microsoft/Edge/User Data/ShaderCache",
+    "Microsoft/Edge/User Data/GrShaderCache",
+    "Microsoft/Edge/User Data/GraphiteDawnCache"
+   ],
+   "closed": [
+    "msedge.exe"
+   ],
+   "source": "Chromium user data directory documentation"
+  },
+  {
+   "id": "brave-cache",
+   "version": 1,
+   "title": "Brave cache",
+   "owner": "Brave",
+   "category": "Browser cache",
+   "risk": "recommended",
+   "why": "Copies of web pages and images. Passwords, cookies, history and extensions are not included.",
+   "impact": "Websites load slower the first time you visit them again.",
+   "base": "local",
+   "paths": [
+    "BraveSoftware/Brave-Browser/User Data/Default/Cache",
+    "BraveSoftware/Brave-Browser/User Data/Default/Code Cache",
+    "BraveSoftware/Brave-Browser/User Data/Default/GPUCache",
+    "BraveSoftware/Brave-Browser/User Data/Default/DawnGraphiteCache",
+    "BraveSoftware/Brave-Browser/User Data/Default/DawnWebGPUCache",
+    "BraveSoftware/Brave-Browser/User Data/Profile */Cache",
+    "BraveSoftware/Brave-Browser/User Data/Profile */Code Cache",
+    "BraveSoftware/Brave-Browser/User Data/Profile */GPUCache",
+    "BraveSoftware/Brave-Browser/User Data/Profile */DawnGraphiteCache",
+    "BraveSoftware/Brave-Browser/User Data/Profile */DawnWebGPUCache",
+    "BraveSoftware/Brave-Browser/User Data/ShaderCache",
+    "BraveSoftware/Brave-Browser/User Data/GrShaderCache",
+    "BraveSoftware/Brave-Browser/User Data/GraphiteDawnCache"
+   ],
+   "closed": [
+    "brave.exe"
+   ],
+   "source": "Chromium user data directory documentation"
+  },
+  {
+   "id": "vivaldi-cache",
+   "version": 1,
+   "title": "Vivaldi cache",
+   "owner": "Vivaldi",
+   "category": "Browser cache",
+   "risk": "recommended",
+   "why": "Copies of web pages and images. Passwords, cookies, history and extensions are not included.",
+   "impact": "Websites load slower the first time you visit them again.",
+   "base": "local",
+   "paths": [
+    "Vivaldi/User Data/Default/Cache",
+    "Vivaldi/User Data/Default/Code Cache",
+    "Vivaldi/User Data/Default/GPUCache",
+    "Vivaldi/User Data/Default/DawnGraphiteCache",
+    "Vivaldi/User Data/Default/DawnWebGPUCache",
+    "Vivaldi/User Data/Profile */Cache",
+    "Vivaldi/User Data/Profile */Code Cache",
+    "Vivaldi/User Data/Profile */GPUCache",
+    "Vivaldi/User Data/Profile */DawnGraphiteCache",
+    "Vivaldi/User Data/Profile */DawnWebGPUCache",
+    "Vivaldi/User Data/ShaderCache",
+    "Vivaldi/User Data/GrShaderCache",
+    "Vivaldi/User Data/GraphiteDawnCache"
+   ],
+   "closed": [
+    "vivaldi.exe"
+   ],
+   "source": "Chromium user data directory documentation"
+  },
+  {
+   "id": "opera-cache",
+   "version": 1,
+   "title": "Opera cache",
+   "owner": "Opera",
+   "category": "Browser cache",
+   "risk": "recommended",
+   "why": "Copies of web pages and images. Passwords, cookies, history and extensions are not included.",
+   "impact": "Websites load slower the first time you visit them again.",
+   "base": "local",
+   "paths": [
+    "Opera Software/Opera Stable/Cache",
+    "Opera Software/Opera Stable/Default/Cache",
+    "Opera Software/Opera GX Stable/Cache"
+   ],
+   "closed": [
+    "opera.exe"
+   ],
+   "source": "Opera keeps its disk cache apart from the roaming profile"
+  },
+  {
+   "id": "firefox-cache",
+   "version": 1,
+   "title": "Mozilla Firefox cache",
+   "owner": "Mozilla Firefox",
+   "category": "Browser cache",
+   "risk": "recommended",
+   "why": "Copies of web pages and images. Passwords, cookies, history and extensions are not included.",
+   "impact": "Websites load slower the first time you visit them again.",
+   "base": "local",
+   "paths": [
+    "Mozilla/Firefox/Profiles/*/cache2"
+   ],
+   "closed": [
+    "firefox.exe"
+   ],
+   "source": "Firefox about:cache disk location"
+  },
+  {
+   "id": "vscode-cache",
+   "version": 1,
+   "title": "Visual Studio Code cache",
+   "owner": "Visual Studio Code",
+   "category": "App cache",
+   "risk": "recommended",
+   "why": "Downloaded content and compiled code that the app creates again.",
+   "impact": "The app starts slower once.",
+   "base": "roaming",
+   "paths": [
+    "Code/Cache",
+    "Code/Code Cache",
+    "Code/GPUCache",
+    "Code/CachedData",
+    "Code/CachedExtensionVSIXs"
+   ],
+   "closed": [
+    "code.exe"
+   ],
+   "source": "Electron cache folders (Chromium layout)"
+  },
+  {
+   "id": "discord-cache",
+   "version": 1,
+   "title": "Discord cache",
+   "owner": "Discord",
+   "category": "App cache",
+   "risk": "recommended",
+   "why": "Downloaded content and compiled code that the app creates again.",
+   "impact": "The app starts slower once.",
+   "base": "roaming",
+   "paths": [
+    "discord/Cache",
+    "discord/Code Cache",
+    "discord/GPUCache"
+   ],
+   "closed": [
+    "discord.exe"
+   ],
+   "source": "Electron cache folders (Chromium layout)"
+  },
+  {
+   "id": "slack-cache",
+   "version": 1,
+   "title": "Slack cache",
+   "owner": "Slack",
+   "category": "App cache",
+   "risk": "recommended",
+   "why": "Downloaded content and compiled code that the app creates again.",
+   "impact": "The app starts slower once.",
+   "base": "roaming",
+   "paths": [
+    "Slack/Cache",
+    "Slack/Code Cache",
+    "Slack/GPUCache"
+   ],
+   "closed": [
+    "slack.exe"
+   ],
+   "source": "Electron cache folders (Chromium layout)"
+  },
+  {
+   "id": "teams-classic-cache",
+   "version": 1,
+   "title": "Teams (classic) cache",
+   "owner": "Teams (classic)",
+   "category": "App cache",
+   "risk": "recommended",
+   "why": "Downloaded content and compiled code that the app creates again.",
+   "impact": "The app starts slower once.",
+   "base": "roaming",
+   "paths": [
+    "Microsoft/Teams/Cache",
+    "Microsoft/Teams/Code Cache",
+    "Microsoft/Teams/GPUCache"
+   ],
+   "closed": [
+    "teams.exe"
+   ],
+   "source": "Electron cache folders (Chromium layout)"
+  },
+  {
+   "id": "adobe-media-cache",
+   "version": 1,
+   "title": "Adobe media cache",
+   "owner": "Adobe",
+   "category": "App cache",
+   "risk": "recommended",
+   "why": "Preview files that Premiere Pro and After Effects create again.",
+   "impact": "Projects take longer to open while previews rebuild.",
+   "base": "roaming",
+   "paths": [
+    "Adobe/Common/Media Cache Files",
+    "Adobe/Common/Media Cache"
+   ],
+   "minAgeDays": 30,
+   "closed": [
+    "adobe premiere pro.exe",
+    "afterfx.exe",
+    "adobe media encoder.exe"
+   ],
+   "source": "Adobe help: manage the media cache"
+  },
+  {
+   "id": "jetbrains-logs",
+   "version": 1,
+   "title": "JetBrains logs",
+   "owner": "JetBrains",
+   "category": "Logs",
+   "risk": "recommended",
+   "why": "Old log files from JetBrains editors.",
+   "impact": "You lose old troubleshooting details.",
+   "base": "local",
+   "paths": [
+    "JetBrains/*/log"
+   ],
+   "minAgeDays": 14,
+   "source": "JetBrains IDE directories documentation"
+  },
+  {
+   "id": "npm-cache",
+   "version": 1,
+   "title": "npm download cache",
+   "owner": "npm",
+   "category": "Developer cache",
+   "risk": "recommended",
+   "why": "Package downloads that the tool fetches again when needed.",
+   "impact": "The next install needs internet access and takes longer.",
+   "base": "local",
+   "paths": [
+    "npm-cache/_cacache",
+    "npm-cache/_logs"
+   ],
+   "closed": [
+    "node.exe"
+   ],
+   "source": "npm docs: npm cache"
+  },
+  {
+   "id": "pip-cache",
+   "version": 1,
+   "title": "pip download cache",
+   "owner": "Python pip",
+   "category": "Developer cache",
+   "risk": "recommended",
+   "why": "Package downloads that the tool fetches again when needed.",
+   "impact": "The next install needs internet access and takes longer.",
+   "base": "local",
+   "paths": [
+    "pip/Cache"
+   ],
+   "closed": [
+    "pip.exe",
+    "python.exe"
+   ],
+   "source": "pip docs: caching"
+  },
+  {
+   "id": "yarn-cache",
+   "version": 1,
+   "title": "Yarn download cache",
+   "owner": "Yarn",
+   "category": "Developer cache",
+   "risk": "recommended",
+   "why": "Package downloads that the tool fetches again when needed.",
+   "impact": "The next install needs internet access and takes longer.",
+   "base": "local",
+   "paths": [
+    "Yarn/Cache"
+   ],
+   "closed": [
+    "node.exe"
+   ],
+   "source": "Yarn docs: yarn cache"
+  },
+  {
+   "id": "nuget-http",
+   "version": 1,
+   "title": "NuGet web cache",
+   "owner": "NuGet",
+   "category": "Developer cache",
+   "risk": "recommended",
+   "why": "Package downloads that the tool fetches again when needed.",
+   "impact": "The next install needs internet access and takes longer.",
+   "base": "local",
+   "paths": [
+    "NuGet/v3-cache"
+   ],
+   "closed": [
+    "dotnet.exe",
+    "devenv.exe",
+    "nuget.exe"
+   ],
+   "source": "Microsoft Learn: NuGet http-cache"
+  },
+  {
+   "id": "go-build",
+   "version": 1,
+   "title": "Go build cache",
+   "owner": "Go",
+   "category": "Developer cache",
+   "risk": "recommended",
+   "why": "Compiled packages that Go builds again.",
+   "impact": "The next Go build takes longer.",
+   "base": "local",
+   "paths": [
+    "go-build"
+   ],
+   "closed": [
+    "go.exe"
+   ],
+   "source": "Go docs: go clean -cache"
+  },
+  {
+   "id": "electron-cache",
+   "version": 1,
+   "title": "Electron download cache",
+   "owner": "Electron",
+   "category": "Developer cache",
+   "risk": "recommended",
+   "why": "Package downloads that the tool fetches again when needed.",
+   "impact": "The next install needs internet access and takes longer.",
+   "base": "local",
+   "paths": [
+    "electron/Cache",
+    "electron-builder/Cache"
+   ],
+   "closed": [
+    "node.exe"
+   ],
+   "source": "Electron docs: installation cache"
+  }
+ ]
+}
