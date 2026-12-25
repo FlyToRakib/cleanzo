@@ -1,0 +1,12 @@
+{
+  "name": "cleanzo-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.28.5",
+  "scripts": {
+    "dev": "pnpm --filter cleanzo tauri dev",
+    "dev:ui": "pnpm --filter cleanzo dev",
+    "build": "pnpm --filter cleanzo tauri build",
+    "check": "pnpm --filter cleanzo check",
+    "test": "pnpm --filter cleanzo test"
+  }
+}

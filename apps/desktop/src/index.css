@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f4f6f5; --surface: #ffffff; --sunken: #ebefee; --line: #d9e0de; --ink: #16211f; --muted: #566562;
+  --accent: #0f6d6f; --accent-ink: #ffffff; --accent-soft: #dceeec; --warn: #8a5200; --warn-soft: #fbeed8;
+  --danger: #b3261e; --danger-soft: #fbe5e3; --used: #0f6d6f;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101615; --surface: #18201f; --sunken: #222c2a; --line: #2f3b39; --ink: #e8eeec; --muted: #9db0ac;
+  --accent: #5cc4bd; --accent-ink: #06201f; --accent-soft: #17393a; --warn: #f0b75e; --warn-soft: #3a2c14;
+  --danger: #ff8a80; --danger-soft: #43201d; --used: #3fa39d;
+}
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-sunken: var(--sunken); --color-line: var(--line);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-accent: var(--accent); --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft); --color-warn: var(--warn); --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger); --color-danger-soft: var(--danger-soft); --color-used: var(--used);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+html, body, #root { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; user-select: none; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.selectable { user-select: text; }
+.nums { font-variant-numeric: tabular-nums; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(350%); } }
+.indeterminate { animation: slide 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+  .indeterminate { width: 100% !important; opacity: 0.5; }
+}
