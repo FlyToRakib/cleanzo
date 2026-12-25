@@ -10,9 +10,15 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 
 /// NUL-terminated `\\?\C:\...` form, which disables Win32 path rewriting and MAX_PATH.
 pub fn verbatim(path: &Path) -> Vec<u16> {
-    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let mut raw: Vec<u16> = path.as_os_str().encode_wide().collect();
     let prefix: Vec<u16> = r"\\?\".encode_utf16().collect();
-    if raw.starts_with(&prefix) { raw.into_iter().chain(Some(0)).collect() } else { prefix.into_iter().chain(raw).chain(Some(0)).collect() }
+    if !raw.starts_with(&prefix) {
+        // The verbatim form takes names literally, so `/` would no longer separate folders.
+        raw.iter_mut().filter(|c| **c == u16::from(b'/')).for_each(|c| *c = u16::from(b'\\'));
+        raw.splice(0..0, prefix);
+    }
+    raw.push(0);
+    raw
 }
 
 /// Strip `\\?\` from a drive-letter path.
@@ -120,6 +126,12 @@ mod tests {
         for ok in [r"C:\", r"C:\a\b.txt", r"D:\Ünï\日本", r"C:\com\console.log", r"C:\a\.hidden"] {
             assert!(validate(Path::new(ok)).is_ok(), "{ok:?} must be accepted");
         }
+    }
+
+    #[test]
+    fn forward_slashes_open_the_same_folder() {
+        let dir = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        assert!(crate::fs::info(Path::new(&dir)).unwrap().is_dir());
     }
 
     #[test]

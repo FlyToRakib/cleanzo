@@ -2,6 +2,7 @@
 
 use cleanzo_domain::*;
 use cleanzo_platform::dir::{self, Entry};
+use cleanzo_platform::path::validate_component;
 use cleanzo_platform::{fs, process, registry};
 use cleanzo_rules::{Catalog, Rule, matches};
 use cleanzo_safety::{Policy, Purpose, is_sensitive_name};
@@ -69,36 +70,21 @@ pub fn scan(catalog: &Catalog, deep: bool, temp_age_days: u32, policy: &Policy, 
 fn run_rule(rule: &Rule, temp_age_days: u32, policy: &Policy, now: &Conditions, job: &JobToken) -> Option<FoundGroup> {
     let days = if rule.idle_groups { rule.min_age_days.max(temp_age_days) } else { rule.min_age_days };
     let base = rule.base.resolve(policy.folders());
-    let mut w = RuleWalk {
-        rule,
-        policy,
-        job,
-        volume: 0,
-        newest_allowed: now_filetime() - i64::from(days) * FILETIME_PER_DAY,
-        items: vec![],
-        protected: 0,
-        inaccessible: 0,
-    };
+    let mut found = Found::default();
     let mut location = None;
-    for pattern in &rule.paths {
-        for root in expand(base, pattern) {
-            let Ok(info) = fs::info(&root) else { continue };
-            w.volume = info.volume;
-            location.get_or_insert_with(|| root.clone());
-            if rule.idle_groups {
-                w.idle_groups(&root);
-            } else {
-                w.collect(&root);
-            }
-        }
+    for root in rule.paths.iter().flat_map(|p| expand(base, p)) {
+        let Ok(info) = fs::info(&root) else { continue };
+        let w = RuleWalk { rule, policy, job, volume: info.volume, newest_allowed: now_filetime() - i64::from(days) * FILETIME_PER_DAY };
+        found = found.merge(if rule.idle_groups { w.idle_groups(&root) } else { w.collect(&root) });
+        location.get_or_insert(root);
     }
-    (!w.items.is_empty()).then(|| FoundGroup {
+    (!found.items.is_empty()).then(|| FoundGroup {
         blocked: now.blocked(&rule.closed, rule.defer_during_install),
         location: location.unwrap_or_else(|| base.clone()),
         rule: rule.clone(),
-        protected: w.protected,
-        inaccessible: w.inaccessible,
-        items: w.items,
+        protected: found.protected,
+        inaccessible: found.inaccessible,
+        items: found.items,
     })
 }
 
@@ -128,26 +114,49 @@ fn expand(base: &Path, pattern: &str) -> Vec<PathBuf> {
     at
 }
 
+#[derive(Default)]
+struct Found {
+    items: Vec<Candidate>,
+    protected: u64,
+    inaccessible: u64,
+}
+
+impl Found {
+    fn merge(mut self, mut other: Self) -> Self {
+        // Append to the longer list, so joining many parts stays cheap.
+        if other.items.len() > self.items.len() {
+            std::mem::swap(&mut self.items, &mut other.items);
+        }
+        self.items.append(&mut other.items);
+        self.protected += other.protected;
+        self.inaccessible += other.inaccessible;
+        self
+    }
+}
+
 struct RuleWalk<'a> {
     rule: &'a Rule,
     policy: &'a Policy,
     job: &'a JobToken,
     volume: u64,
     newest_allowed: i64,
-    items: Vec<Candidate>,
-    protected: u64,
-    inaccessible: u64,
 }
 
 enum Verdict {
-    Take,
+    Take(Candidate),
     Ignore,
     TooNew,
     Protected,
 }
 
 impl RuleWalk<'_> {
-    fn judge(&self, path: &Path, e: &Entry) -> Verdict {
+    /// True when any ordinary file in this folder passes the policy, so each file only needs its
+    /// own name checked. The full check runs again for every file before it is cleaned.
+    fn folder_allowed(&self, dir: &Path) -> bool {
+        self.policy.check(&dir.join("x"), Purpose::Cache).is_ok()
+    }
+
+    fn judge(&self, dir: &Path, folder_allowed: bool, e: &Entry) -> Verdict {
         let Some(name) = e.name.to_str() else { return Verdict::Protected };
         if !self.rule.files.is_empty() && !self.rule.files.iter().any(|p| matches(p, name)) {
             return Verdict::Ignore;
@@ -156,86 +165,86 @@ impl RuleWalk<'_> {
         if e.created.max(e.modified) > self.newest_allowed {
             return Verdict::TooNew;
         }
-        if e.attributes & UNSAFE_ATTRIBUTES != 0 || e.file_id == 0 || self.policy.check(path, Purpose::Cache).is_err() {
+        if e.attributes & UNSAFE_ATTRIBUTES != 0 || e.file_id == 0 {
             return Verdict::Protected;
         }
-        Verdict::Take
+        let path = dir.join(name);
+        let allowed = if folder_allowed {
+            validate_component(name).is_ok() && !is_sensitive_name(name)
+        } else {
+            self.policy.check(&path, Purpose::Cache).is_ok()
+        };
+        if !allowed {
+            return Verdict::Protected;
+        }
+        let identity = FileIdentity { volume: self.volume, file_id: e.file_id, size: e.size, modified: e.modified };
+        Verdict::Take(Candidate { path, identity })
     }
 
-    fn candidate(&self, path: PathBuf, e: &Entry) -> Candidate {
-        Candidate { path, identity: FileIdentity { volume: self.volume, file_id: e.file_id, size: e.size, modified: e.modified } }
-    }
-
-    fn collect(&mut self, root: &Path) {
-        let mut stack = vec![root.to_path_buf()];
-        while let Some(dir) = stack.pop() {
-            if self.job.cancelled() {
-                return;
-            }
-            let Ok(entries) = dir::read(&dir) else {
-                self.inaccessible += 1;
+    fn collect(&self, dir: &Path) -> Found {
+        let mut found = Found::default();
+        if self.job.cancelled() {
+            return found;
+        }
+        let Ok(entries) = dir::read(dir) else {
+            found.inaccessible = 1;
+            return found;
+        };
+        let allowed = self.folder_allowed(dir);
+        let mut dirs = vec![];
+        for e in entries {
+            if e.is_dir() {
+                if e.is_reparse() || e.name.to_str().is_none_or(is_sensitive_name) {
+                    found.protected += 1;
+                } else if self.rule.recursive {
+                    dirs.push(dir.join(&e.name));
+                }
                 continue;
-            };
-            for e in entries {
-                let path = dir.join(&e.name);
-                if e.is_dir() {
-                    if e.is_reparse() || e.name.to_str().is_none_or(is_sensitive_name) {
-                        self.protected += 1;
-                    } else if self.rule.recursive {
-                        stack.push(path);
-                    }
-                    continue;
-                }
-                match self.judge(&path, &e) {
-                    Verdict::Take => {
-                        self.job.add(1, e.size);
-                        let c = self.candidate(path, &e);
-                        self.items.push(c);
-                    }
-                    Verdict::Protected => self.protected += 1,
-                    Verdict::Ignore | Verdict::TooNew => {}
-                }
+            }
+            match self.judge(dir, allowed, &e) {
+                Verdict::Take(c) => found.items.push(c),
+                Verdict::Protected => found.protected += 1,
+                Verdict::Ignore | Verdict::TooNew => {}
             }
         }
+        self.count(&found.items);
+        dirs.par_iter().map(|d| self.collect(d)).reduce(Found::default, Found::merge).merge(found)
+    }
+
+    fn count(&self, items: &[Candidate]) {
+        self.job.add(items.len() as u64, items.iter().map(|i| i.identity.size).sum());
     }
 
     /// Treat each top-level item as one unit. One recent, protected or unreadable file inside
     /// keeps the whole unit, because a program may still be using it.
-    fn idle_groups(&mut self, root: &Path) {
-        let Ok(top) = dir::read(root) else {
-            self.inaccessible += 1;
-            return;
-        };
-        for e in top {
-            if self.job.cancelled() {
-                return;
-            }
-            let path = root.join(&e.name);
-            if !e.is_dir() {
-                match self.judge(&path, &e) {
-                    Verdict::Take => {
-                        self.job.add(1, e.size);
-                        let c = self.candidate(path, &e);
-                        self.items.push(c);
+    fn idle_groups(&self, root: &Path) -> Found {
+        let Ok(top) = dir::read(root) else { return Found { inaccessible: 1, ..Default::default() } };
+        let allowed = self.folder_allowed(root);
+        top.par_iter()
+            .map(|e| {
+                let path = root.join(&e.name);
+                let unit = if self.job.cancelled() {
+                    Ok(vec![])
+                } else if !e.is_dir() {
+                    match self.judge(root, allowed, e) {
+                        Verdict::Take(c) => Ok(vec![c]),
+                        v => Err(v),
                     }
-                    Verdict::Protected => self.protected += 1,
-                    Verdict::Ignore | Verdict::TooNew => {}
+                } else if e.is_reparse() || e.name.to_str().is_none_or(is_sensitive_name) || self.policy.is_excluded(&path) {
+                    Err(Verdict::Protected)
+                } else {
+                    self.whole_unit(path)
+                };
+                match unit {
+                    Ok(items) => {
+                        self.count(&items);
+                        Found { items, ..Default::default() }
+                    }
+                    Err(Verdict::Protected) => Found { protected: 1, ..Default::default() },
+                    Err(_) => Found::default(),
                 }
-                continue;
-            }
-            if e.is_reparse() || self.policy.is_excluded(&path) {
-                self.protected += 1;
-                continue;
-            }
-            match self.whole_unit(path) {
-                Ok(items) => {
-                    self.job.add(items.len() as u64, items.iter().map(|i| i.identity.size).sum());
-                    self.items.extend(items);
-                }
-                Err(Verdict::Protected) => self.protected += 1,
-                Err(_) => {}
-            }
-        }
+            })
+            .reduce(Found::default, Found::merge)
     }
 
     fn whole_unit(&self, top: PathBuf) -> Result<Vec<Candidate>, Verdict> {
@@ -245,17 +254,17 @@ impl RuleWalk<'_> {
             if self.job.cancelled() {
                 return Err(Verdict::Ignore);
             }
+            let allowed = self.folder_allowed(&dir);
             for e in dir::read(&dir).map_err(|_| Verdict::Protected)? {
-                let path = dir.join(&e.name);
                 if e.is_dir() {
                     if e.is_reparse() || e.name.to_str().is_none_or(is_sensitive_name) {
                         return Err(Verdict::Protected);
                     }
-                    stack.push(path);
+                    stack.push(dir.join(&e.name));
                     continue;
                 }
-                match self.judge(&path, &e) {
-                    Verdict::Take => items.push(self.candidate(path, &e)),
+                match self.judge(&dir, allowed, &e) {
+                    Verdict::Take(c) => items.push(c),
                     Verdict::Ignore => {}
                     v => return Err(v),
                 }

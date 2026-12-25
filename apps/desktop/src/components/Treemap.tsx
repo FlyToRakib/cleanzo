@@ -45,7 +45,7 @@ export function Treemap({ tiles }: { tiles: Tile[] }) {
             className={`absolute flex flex-col overflow-hidden rounded-[4px] p-2 text-left enabled:hover:brightness-110 ${strong ? "text-accent-ink" : "text-ink"}`}
             style={{ left: leaf.x0, top: leaf.y0, width: w, height: h, background: `color-mix(in oklab, var(--accent) ${mix}%, var(--surface))` }}
           >
-            {w > 80 && h > 38 && (
+            {w > 80 && h > 50 && (
               <>
                 <span className="w-full truncate font-medium">{t.name}</span>
                 <span className="nums w-full truncate text-xs">{bytes(t.bytes)}</span>

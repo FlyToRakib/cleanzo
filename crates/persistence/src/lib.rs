@@ -85,14 +85,14 @@ impl Store {
         if ok != "ok" {
             return Err(StoreError::Corrupt);
         }
-        let version: usize = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version = c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize;
         if version > MIGRATIONS.len() {
             return Err(StoreError::Newer);
         }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = c.transaction()?;
             tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", i + 1)?;
+            tx.pragma_update(None, "user_version", (i + 1) as u32)?;
             tx.commit()?;
         }
         Ok(Self(Mutex::new(c)))
