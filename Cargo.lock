@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "cleanzo-engine",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-cleanup"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "cleanzo-persistence",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-domain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-duplicates"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "cleanzo-domain",
@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "cleanzo-cleanup",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-inventory"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "cleanzo-platform",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-persistence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "rusqlite",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "tempfile",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-rules"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "cleanzo-platform",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-safety"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "cleanzo-platform",
@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "cleanzo-scanner"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleanzo-domain",
  "cleanzo-platform",
