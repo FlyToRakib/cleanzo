@@ -5,11 +5,13 @@ use crate::{new_id, refused};
 use cleanzo_cleanup::Target;
 use cleanzo_domain::*;
 use cleanzo_safety::{POLICY_VERSION, Policy, Purpose};
+use cleanzo_scanner::candidates::Conditions;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 const LIFETIME_MS: i64 = 15 * 60_000;
 const MAX_ITEMS: usize = 2_000_000;
+const SHOWN_PATHS: usize = 200;
 
 pub struct Plan {
     pub preview: PlanPreview,
@@ -20,7 +22,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn build(session: &Session, req: &PlanRequest, policy: &Policy) -> Result<Self> {
+    pub fn build(session: &Session, req: &PlanRequest, policy: &Policy, now: &Conditions) -> Result<Self> {
         let mut targets: Vec<Target> = vec![];
         let mut groups = vec![];
         let mut conditions = vec![];
@@ -56,21 +58,21 @@ impl Plan {
                 group,
                 tree: None,
                 keeper: None,
+                tidy_below: None,
             };
             let title = match session {
                 Session::Clean { groups, .. } => {
                     let g = &groups[group_index(&sel.group_id, 'g', groups.len())?];
-                    if let Some(why) = &g.blocked {
+                    if let Some(why) = now.blocked(&g.rule.closed, g.rule.defer_during_install) {
                         return refused(format!("{}: {why}", g.rule.title));
                     }
                     let reason: Arc<str> = Arc::from(g.rule.title.as_str());
-                    targets.extend(
-                        g.items
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| wanted(*i))
-                            .map(|(_, c)| Target { reason: reason.clone(), ..target(c.path.clone(), c.identity, Purpose::Cache, "") }),
-                    );
+                    let tidy_below = g.rule.idle_groups.then(|| Arc::from(g.location.as_path()));
+                    targets.extend(g.items.iter().enumerate().filter(|(i, _)| wanted(*i)).map(|(_, c)| Target {
+                        reason: reason.clone(),
+                        tidy_below: tidy_below.clone(),
+                        ..target(c.path.clone(), c.identity, Purpose::Cache, "")
+                    }));
                     conditions.push((g.rule.closed.clone(), g.rule.defer_during_install));
                     g.rule.title.clone()
                 }
@@ -140,6 +142,12 @@ impl Plan {
             rejected_count: (before - targets.len()) as u64,
             expires_ms: now_ms() + LIFETIME_MS,
             groups,
+            paths: targets
+                .iter()
+                .filter(|t| t.purpose == Purpose::Manual)
+                .take(SHOWN_PATHS)
+                .map(|t| t.path.to_string_lossy().into_owned())
+                .collect(),
         };
         Ok(Self { preview, targets, kind, conditions })
     }

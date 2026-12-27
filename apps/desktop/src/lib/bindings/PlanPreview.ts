@@ -6,4 +6,8 @@ export type PlanPreview = { planId: string,
 /**
  * Seal over the exact items. It must be echoed back to run the plan.
  */
-digest: string, action: Action, itemCount: number, bytes: number, rejectedCount: number, expiresMs: number, groups: Array<PlanGroup>, };
+digest: string, action: Action, itemCount: number, bytes: number, rejectedCount: number, expiresMs: number, groups: Array<PlanGroup>, 
+/**
+ * The first hand-picked files by name, so personal files are never approved unseen.
+ */
+paths: Array<string>, };

@@ -6,14 +6,14 @@
 pub mod quarantine;
 
 use cleanzo_domain::*;
-use cleanzo_persistence::{QuarantineRow, Store};
+use cleanzo_persistence::Store;
 use cleanzo_platform::chain::ChainLock;
 use cleanzo_platform::fs::{self, FileInfo};
 use cleanzo_platform::path::key;
 use cleanzo_platform::tree::{self, TreeFacts};
 use cleanzo_platform::{recycle, volumes};
 use cleanzo_safety::{Policy, Purpose, is_sensitive_name};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,7 +35,12 @@ pub struct Target {
     pub tree: Option<TreeFacts>,
     /// Set for duplicates: the copy that must still exist, byte for byte.
     pub keeper: Option<(PathBuf, FileIdentity)>,
+    /// Folders below this one that end up empty go too. Set for temporary files only.
+    pub tidy_below: Option<Arc<Path>>,
 }
+
+/// (volume, file ID) of every item that is gone from its place.
+pub type Removed = HashSet<(u64, u128)>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -72,7 +77,7 @@ pub struct Executor<'a> {
 }
 
 impl Executor<'_> {
-    pub fn run(&self, plan_id: &str, action: Action, mut targets: Vec<Target>) -> Result<CleanupReport> {
+    pub fn run(&self, plan_id: &str, action: Action, mut targets: Vec<Target>) -> Result<(CleanupReport, Removed)> {
         // Same-folder neighbours share pinned parents, which makes large caches fast.
         targets.sort_by(|a, b| a.path.parent().cmp(&b.path.parent()).then_with(|| a.path.cmp(&b.path)));
         self.job.phase(
@@ -83,7 +88,7 @@ impl Executor<'_> {
             },
             Some(targets.len() as u64),
         );
-        let roots: std::collections::BTreeSet<PathBuf> = targets.iter().filter_map(|t| t.path.ancestors().last().map(Into::into)).collect();
+        let roots: BTreeSet<PathBuf> = targets.iter().filter_map(|t| t.path.ancestors().last().map(Into::into)).collect();
         let free = || roots.iter().filter_map(|r| volumes::space(r).ok()).map(|(_, f)| f).sum::<u64>();
         let free_before = free();
         let mut report = CleanupReport {
@@ -97,7 +102,10 @@ impl Executor<'_> {
             free_after: 0,
             cancelled: false,
             reasons: vec![],
+            next_scan_id: None,
         };
+        let mut removed = Removed::new();
+        let mut emptied: BTreeSet<(usize, PathBuf)> = BTreeSet::new();
         let mut reasons: BTreeMap<String, (u64, String)> = BTreeMap::new();
         let mut chain = ChainLock::default();
         let mut journal_error = None;
@@ -119,9 +127,21 @@ impl Executor<'_> {
                     break;
                 }
             };
+            let mut vault = match action {
+                Action::Quarantine => match quarantine::Vault::open(self, plan_id, batch) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        let all: Vec<_> = ids.iter().map(|id| (*id, "cancelled", e.to_string())).collect();
+                        let _ = self.store.journal_result(&all);
+                        journal_error = Some(e);
+                        break;
+                    }
+                },
+                _ => None,
+            };
             let mut results = Vec::with_capacity(batch.len());
             let mut blocked: Option<(usize, Option<String>)> = None;
-            for (t, id) in batch.iter().zip(ids) {
+            for (n, (t, id)) in batch.iter().zip(ids).enumerate() {
                 if self.job.cancelled() {
                     report.cancelled = true;
                     results.push((id, "cancelled", String::new()));
@@ -133,13 +153,18 @@ impl Executor<'_> {
                 }
                 let outcome = match &blocked {
                     Some((_, Some(why))) => Outcome::Skipped(why.clone()),
-                    _ => self.one(plan_id, action, t, &mut chain).unwrap_or_else(|o| o),
+                    _ => self.one(action, t, &mut chain, vault.as_mut().map(|v| (v, n))).unwrap_or_else(|o| o),
                 };
                 self.job.add(1, t.identity.size);
                 let (state, note) = match outcome {
                     Outcome::Done(bytes) => {
                         report.removed_count += 1;
                         report.removed_bytes += bytes;
+                        removed.insert((t.identity.volume, t.identity.file_id));
+                        if let (Some(top), Action::DeletePermanently) = (&t.tidy_below, action) {
+                            let above = t.path.ancestors().skip(1).take_while(|d| *d != &**top && d.starts_with(top));
+                            emptied.extend(above.map(|d| (d.components().count(), d.to_path_buf())));
+                        }
                         results.push((id, "done", String::new()));
                         continue;
                     }
@@ -156,10 +181,14 @@ impl Executor<'_> {
                 r.0 += 1;
                 results.push((id, state, note));
             }
-            if let Err(e) = self.store.journal_result(&results) {
+            let settled = vault.map_or(Ok(()), |v| v.settle(self.store));
+            if let Err(e) = settled.and_then(|()| self.store.journal_result(&results)) {
                 journal_error = Some(AppError::Internal(format!("Cleaning stopped because the safety journal failed: {e}")));
                 break;
             }
+        }
+        for (_, dir) in emptied.iter().rev() {
+            self.remove_empty(dir, &mut chain);
         }
         chain.release();
         if let Some(e) = journal_error {
@@ -169,10 +198,32 @@ impl Executor<'_> {
         report.finished_ms = now_ms();
         report.reasons = reasons.into_iter().map(|(reason, (count, example))| SkipReason { reason, count, example }).collect();
         report.reasons.sort_by_key(|r| std::cmp::Reverse(r.count));
-        Ok(report)
+        Ok((report, removed))
     }
 
-    fn one(&self, plan_id: &str, action: Action, t: &Target, chain: &mut ChainLock) -> Result<Outcome, Outcome> {
+    /// Remove a folder this run emptied. Windows itself refuses while anything is left inside, so
+    /// no content can be lost, and a folder that stays is not worth reporting.
+    fn remove_empty(&self, dir: &Path, chain: &mut ChainLock) {
+        let mut attempt = || -> io::Result<()> {
+            let (Ok(()), Some(parent)) = (self.policy.check(dir, Purpose::Cache), dir.parent()) else { return Ok(()) };
+            chain.pin(parent)?;
+            let h = fs::open_dir_delete(dir)?;
+            let i = fs::query(&h)?;
+            if i.is_dir() && i.attributes & UNSAFE == 0 && key(&fs::final_path(&h)?) == key(dir) {
+                fs::delete_by_handle(&h)?;
+            }
+            Ok(())
+        };
+        let _ = attempt();
+    }
+
+    fn one(
+        &self,
+        action: Action,
+        t: &Target,
+        chain: &mut ChainLock,
+        vault: Option<(&mut quarantine::Vault, usize)>,
+    ) -> Result<Outcome, Outcome> {
         // Which purpose may use which action is fixed here, not chosen by callers.
         let allowed = match t.purpose {
             Purpose::Cache => action != Action::RecycleBin && t.tree.is_none(),
@@ -193,66 +244,37 @@ impl Executor<'_> {
                 fs::delete_by_handle(&h).map_err(|e| explain(&e))?;
                 Ok(Outcome::Done(t.identity.size))
             }
-            Action::Quarantine => self.quarantine(plan_id, t),
+            Action::Quarantine => match vault {
+                Some((v, n)) => quarantine_one(v, n, t),
+                None => skip("Quarantine is not available"),
+            },
             Action::RecycleBin => recycle_one(t),
         }
     }
+}
 
-    fn quarantine(&self, plan_id: &str, t: &Target) -> Result<Outcome, Outcome> {
-        let (handle, bytes) = match &t.tree {
-            Some(reviewed) => {
-                let h = fs::open_dir_delete(&t.path).map_err(|e| explain(&e))?;
-                let i = verify_place(&h, t)?;
-                if !i.is_dir() || i.attributes & (UNSAFE & !fs::ATTR_READONLY) != 0 {
-                    return skip("Not a plain folder any more");
-                }
-                let now = tree::measure(&t.path, &is_sensitive_name).map_err(|e| explain(&e))?;
-                if now != *reviewed {
-                    return skip("Changed since the scan");
-                }
-                (h, now.bytes)
+fn quarantine_one(vault: &mut quarantine::Vault, n: usize, t: &Target) -> Result<Outcome, Outcome> {
+    let (handle, bytes) = match &t.tree {
+        Some(reviewed) => {
+            let h = fs::open_dir_delete(&t.path).map_err(|e| explain(&e))?;
+            let i = verify_place(&h, t)?;
+            if !i.is_dir() || i.attributes & (UNSAFE & !fs::ATTR_READONLY) != 0 {
+                return skip("Not a plain folder any more");
             }
-            None => {
-                let h = fs::open_exclusive_delete(&t.path).map_err(|e| explain(&e))?;
-                verify_file(&h, t, UNSAFE)?;
-                (h, t.identity.size)
+            let now = tree::measure(&t.path, &is_sensitive_name).map_err(|e| explain(&e))?;
+            if now != *reviewed {
+                return skip("Changed since the scan");
             }
-        };
-        let db = |e: cleanzo_persistence::StoreError| Outcome::Failed(e.to_string());
-        let (_, held) = self.store.quarantine_totals().map_err(db)?;
-        if held + bytes > u64::from(self.settings.quarantine_cap_mb) << 20 {
-            return skip("Quarantine is full. Restore or delete items there, or raise its limit in Settings");
+            (h, now.bytes)
         }
-        let dir = quarantine::batch_dir(self.policy.own_data(), plan_id).map_err(|e| explain(&e))?;
-        if fs::info(&dir).map_err(|e| explain(&e))?.volume != t.identity.volume {
-            return skip("On a different drive than the quarantine");
+        None => {
+            let h = fs::open_exclusive_delete(&t.path).map_err(|e| explain(&e))?;
+            verify_file(&h, t, UNSAFE)?;
+            (h, t.identity.size)
         }
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let created = now_ms();
-        let row = QuarantineRow {
-            entry: QuarantineEntry {
-                id: id.clone(),
-                batch_id: plan_id.into(),
-                original_path: t.path.to_string_lossy().into_owned(),
-                bytes,
-                is_dir: t.tree.is_some(),
-                reason: t.reason.to_string(),
-                created_ms: created,
-                expires_ms: created + i64::from(self.settings.quarantine_days) * 86_400_000,
-                state: QuarantineState::Pending,
-            },
-            volume: t.identity.volume,
-            file_id: t.identity.file_id,
-        };
-        // The record exists before the move, so a crash in between is always recoverable.
-        self.store.add_quarantine(&[row]).map_err(db)?;
-        if let Err(e) = fs::rename_by_handle(&handle, &dir.join(&id)) {
-            self.store.drop_quarantine(&id).map_err(db)?;
-            return Err(explain(&e));
-        }
-        self.store.set_quarantine_state(&id, QuarantineState::Held).map_err(db)?;
-        Ok(Outcome::Done(bytes))
-    }
+    };
+    vault.take(n, &handle, t.identity.volume, bytes)?;
+    Ok(Outcome::Done(bytes))
 }
 
 fn action_name(a: Action) -> &'static str {

@@ -1,20 +1,22 @@
 //! Results of the latest scan of each kind, held in memory only. The UI sees pages and IDs.
 
+use crate::saved::Meta;
 use crate::{new_id, refused};
+use cleanzo_cleanup::Removed;
 use cleanzo_domain::*;
 use cleanzo_duplicates::Group;
 use cleanzo_inventory::Leftover;
 use cleanzo_platform::fs;
 use cleanzo_safety::{Policy, Purpose};
 use cleanzo_scanner::analysis::{Analysis, Folder};
-use cleanzo_scanner::candidates::FoundGroup;
+use cleanzo_scanner::candidates::{Conditions, FoundGroup};
 use std::path::PathBuf;
 use std::time::Instant;
 
 pub enum Session {
     Clean { summary: ScanSummary, groups: Vec<FoundGroup> },
     Leftovers { summary: ScanSummary, items: Vec<Leftover> },
-    Analysis { id: String, data: Analysis, elapsed_ms: u64 },
+    Analysis { meta: Meta, data: Analysis },
     Duplicates { id: String, groups: Vec<Group>, cancelled: bool },
 }
 
@@ -100,10 +102,6 @@ impl Session {
         Self::Leftovers { summary, items }
     }
 
-    pub fn analysis(data: Analysis, started: Instant) -> Self {
-        Self::Analysis { id: new_id(), data, elapsed_ms: started.elapsed().as_millis() as u64 }
-    }
-
     pub fn duplicates(groups: Vec<Group>, job: &JobToken) -> Self {
         Self::Duplicates { id: new_id(), groups, cancelled: job.cancelled() }
     }
@@ -111,8 +109,41 @@ impl Session {
     pub fn id(&self) -> &str {
         match self {
             Self::Clean { summary, .. } | Self::Leftovers { summary, .. } => &summary.scan_id,
-            Self::Analysis { id, .. } | Self::Duplicates { id, .. } => id,
+            Self::Analysis { meta, .. } => &meta.id,
+            Self::Duplicates { id, .. } => id,
         }
+    }
+
+    /// The same results without files that were just cleaned, under a new ID: item numbers shift,
+    /// so nothing the old ID still points at may be used again.
+    pub fn without(&self, gone: &Removed) -> Option<Self> {
+        match self {
+            Self::Analysis { meta, data } => {
+                let data = data.clone().without(gone);
+                let (bytes, files) = (data.folders[0].bytes, data.folders[0].files);
+                Some(Self::Analysis { meta: Meta { id: new_id(), current_ms: now_ms(), bytes, files, ..meta.clone() }, data })
+            }
+            Self::Duplicates { groups, cancelled, .. } => {
+                let left = groups.iter().filter_map(|g| {
+                    let members: Vec<_> =
+                        g.members.iter().filter(|m| !gone.contains(&(m.identity.volume, m.identity.file_id))).cloned().collect();
+                    (members.len() > 1).then_some(Group { size: g.size, members })
+                });
+                Some(Self::Duplicates { id: new_id(), groups: left.collect(), cancelled: *cancelled })
+            }
+            _ => None,
+        }
+    }
+
+    /// Groups wait for apps to close, so say what holds right now, not at scan time.
+    pub fn current_summary(&self, now: &Conditions) -> Option<ScanSummary> {
+        let mut s = self.summary()?.clone();
+        if let Self::Clean { groups, .. } = self {
+            for (view, g) in s.groups.iter_mut().zip(groups) {
+                view.blocked_reason = now.blocked(&g.rule.closed, g.rule.defer_during_install);
+            }
+        }
+        Some(s)
     }
 
     pub fn summary(&self) -> Option<&ScanSummary> {
@@ -158,11 +189,12 @@ impl Session {
         }
     }
 
-    pub fn analysis_summary(&self) -> Result<AnalysisSummary> {
-        let Self::Analysis { id, data, elapsed_ms } = self else { return wrong() };
+    /// `last_cleanup_ms` is when Cleanzo last changed anything.
+    pub fn analysis_summary(&self, last_cleanup_ms: i64) -> Result<AnalysisSummary> {
+        let Self::Analysis { meta, data } = self else { return wrong() };
         let root = &data.folders[0];
         Ok(AnalysisSummary {
-            scan_id: id.clone(),
+            scan_id: meta.id.clone(),
             root: data.root.to_string_lossy().into_owned(),
             bytes: root.bytes,
             allocated: root.allocated,
@@ -172,15 +204,18 @@ impl Session {
             links_skipped: data.links_skipped,
             cloud_only: data.cloud_only,
             hard_link_bytes: data.hard_link_bytes,
-            elapsed_ms: *elapsed_ms,
+            elapsed_ms: meta.elapsed_ms,
             cancelled: data.cancelled,
             types: data.types.clone(),
+            finished_ms: meta.finished_ms,
+            previous_ms: meta.previous_ms,
+            cleaned_since: last_cleanup_ms > meta.current_ms,
         })
     }
 
     pub fn folder(&self, folder: u32) -> Result<FolderView> {
         const MAX_CHILDREN: usize = 500;
-        let Self::Analysis { id, data, .. } = self else { return wrong() };
+        let Self::Analysis { meta, data } = self else { return wrong() };
         let f = data.folders.get(folder as usize).ok_or_else(|| AppError::NotFound("this folder".into()))?;
         let node = |i: u32| {
             let f: &Folder = &data.folders[i as usize];
@@ -192,6 +227,7 @@ impl Session {
                 files: f.files,
                 folders: f.folders,
                 has_children: !f.children.is_empty(),
+                change: f.before.map(|b| f.bytes as i64 - b as i64),
             }
         };
         let mut order = f.children.clone();
@@ -203,7 +239,7 @@ impl Session {
             breadcrumbs.insert(0, node(at));
         }
         Ok(FolderView {
-            scan_id: id.clone(),
+            scan_id: meta.id.clone(),
             node: node(folder),
             path: data.folder_path(folder).to_string_lossy().into_owned(),
             breadcrumbs,
@@ -245,7 +281,7 @@ impl Session {
                 folder: data.folder_path(f.folder).to_string_lossy().into_owned(),
                 bytes: f.identity.size,
                 modified_ms: filetime_to_ms(f.identity.modified),
-                protected_reason: protected(policy, &data.file_path(f), f.attributes),
+                protected_reason: protected(policy, &data.file_path(f), f.attributes, f.identity.file_id),
             }
         });
         Ok(LargeFilePage {
@@ -271,7 +307,7 @@ impl Session {
                     path: m.path.to_string_lossy().into_owned(),
                     modified_ms: filetime_to_ms(m.identity.modified),
                     suggested_keeper: j == 0,
-                    protected_reason: protected(policy, &m.path, 0),
+                    protected_reason: protected(policy, &m.path, 0, m.identity.file_id),
                 })
                 .collect(),
         });
@@ -285,7 +321,10 @@ impl Session {
     }
 }
 
-fn protected(policy: &Policy, path: &std::path::Path, attributes: u32) -> Option<String> {
+fn protected(policy: &Policy, path: &std::path::Path, attributes: u32, file_id: u128) -> Option<String> {
+    if file_id == 0 {
+        return Some("this type of drive has no file IDs to check".into());
+    }
     if attributes & fs::ATTR_SYSTEM != 0 {
         return Some("a Windows system file".into());
     }

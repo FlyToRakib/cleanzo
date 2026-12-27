@@ -18,6 +18,18 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
 }
 
+impl StoreError {
+    /// The file itself is damaged. A locked file or a full disk does not count.
+    pub fn is_damage(&self) -> bool {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        match self {
+            Self::Corrupt => true,
+            Self::Sql(e) => matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)),
+            _ => false,
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 const MIGRATIONS: &[&str] = &["
@@ -73,6 +85,11 @@ impl Store {
         Self::init(Connection::open(path)?)
     }
 
+    /// Continue with another database, after the first one could not be opened.
+    pub fn replace_with(&self, other: Self) {
+        *self.db() = other.0.into_inner().unwrap_or_else(|e| e.into_inner());
+    }
+
     pub fn in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -104,7 +121,8 @@ impl Store {
 
     pub fn settings(&self) -> Result<Settings> {
         let json: Option<String> = self.db().query_row("SELECT json FROM settings WHERE id = 1", [], |r| r.get(0)).optional()?;
-        Ok(json.map(|j| serde_json::from_str::<Settings>(&j)).transpose()?.unwrap_or_default().clamped())
+        // Defaults are the safe values, so unreadable settings must not switch cleaning off.
+        Ok(json.and_then(|j| serde_json::from_str::<Settings>(&j).ok()).unwrap_or_default().clamped())
     }
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
@@ -158,7 +176,11 @@ impl Store {
 
     /// Clears activity and finished journal lines. Quarantine records are recovery data and stay.
     pub fn clear_history(&self) -> Result<()> {
-        self.db().execute_batch("DELETE FROM history; DELETE FROM operation_journal WHERE state <> 'intent';")?;
+        // Overwrite the freed pages, so cleared file names are really gone from the file.
+        self.db().execute_batch(
+            "PRAGMA secure_delete=ON; DELETE FROM history; DELETE FROM operation_journal WHERE state <> 'intent';
+             PRAGMA secure_delete=OFF; PRAGMA wal_checkpoint(TRUNCATE);",
+        )?;
         Ok(())
     }
 
@@ -246,7 +268,22 @@ impl Store {
 
     /// Forget an entry whose move never happened.
     pub fn drop_quarantine(&self, id: &str) -> Result<()> {
-        self.db().execute("DELETE FROM quarantine_entries WHERE id = ?1 AND state = 'pending'", [id])?;
+        self.settle_quarantine(&[(id.to_owned(), false)])
+    }
+
+    /// Record which pending moves happened. The others are forgotten.
+    pub fn settle_quarantine(&self, moved: &[(String, bool)]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        for (id, done) in moved {
+            let sql = if *done {
+                "UPDATE quarantine_entries SET state = 'held' WHERE id = ?1 AND state = 'pending'"
+            } else {
+                "DELETE FROM quarantine_entries WHERE id = ?1 AND state = 'pending'"
+            };
+            tx.prepare_cached(sql)?.execute([id])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -259,6 +296,14 @@ impl Store {
 
     pub fn quarantine_by_id(&self, id: &str) -> Result<Option<QuarantineRow>> {
         Ok(self.db().query_row("SELECT * FROM quarantine_entries WHERE id = ?1", [id], quarantine_row).optional()?)
+    }
+
+    /// Every entry on record, whatever its state.
+    pub fn quarantine_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT id FROM quarantine_entries")?;
+        let rows = q.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// (count, bytes) currently held.
@@ -337,6 +382,36 @@ mod tests {
         let db = t.path().join("x.db");
         std::fs::write(&db, vec![7u8; 8192]).unwrap();
         assert!(Store::open(&db).is_err());
+    }
+
+    #[test]
+    fn unreadable_settings_fall_back_to_safe_defaults() {
+        let s = Store::in_memory().unwrap();
+        s.db().execute("INSERT INTO settings VALUES (1, 'nonsense')", []).unwrap();
+        assert_eq!(s.settings().unwrap().temp_age_days, 7);
+    }
+
+    #[test]
+    fn cleared_names_leave_no_trace_in_the_file() {
+        let t = tempfile::tempdir().unwrap();
+        let db = t.path().join("x.db");
+        let s = Store::open(&db).unwrap();
+        let ids = s.journal_intent("p", "delete", &[r"C:\secret-name.txt".into()]).unwrap();
+        s.journal_result(&[(ids[0], "done", String::new())]).unwrap();
+        s.clear_history().unwrap();
+        drop(s);
+        let has = |p: &Path| std::fs::read(p).unwrap_or_default().windows(11).any(|w| w == b"secret-name");
+        assert!(!has(&db) && !has(&t.path().join("x.db-wal")));
+    }
+
+    #[test]
+    fn only_real_damage_counts_as_damage() {
+        let t = tempfile::tempdir().unwrap();
+        let db = t.path().join("x.db");
+        std::fs::write(&db, vec![7u8; 8192]).unwrap();
+        assert!(Store::open(&db).err().unwrap().is_damage());
+        assert!(!Store::open(t.path()).err().unwrap().is_damage());
+        assert!(!StoreError::Newer.is_damage());
     }
 
     #[test]

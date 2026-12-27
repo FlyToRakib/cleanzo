@@ -1,13 +1,14 @@
 //! Whole-folder storage analysis: folder tree, file types and the largest files.
 //!
-//! The result lives in memory for the session only. No index of file names is written to disk.
+//! This crate only builds the result. The engine decides whether to keep it on disk.
 
 use crate::walk::{Visitor, walk};
 use cleanzo_domain::*;
 use cleanzo_platform::{dir::Entry, fs, health};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 pub const LISTED_FILE_MIN: u64 = 1 << 20;
 const LISTED_FILE_CAP: usize = 100_000;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Folder {
     pub name: OsString,
     pub parent: u32,
@@ -26,9 +28,14 @@ pub struct Folder {
     pub allocated: u64,
     pub files: u64,
     pub folders: u64,
+    /// Size at the previous scan, once compared. Zero when the folder is new.
+    pub before: Option<u64>,
+    /// Follows from `parent`, so it is not stored.
+    #[serde(skip)]
     pub children: Vec<u32>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BigFile {
     pub name: OsString,
     pub folder: u32,
@@ -36,6 +43,7 @@ pub struct BigFile {
     pub attributes: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Analysis {
     pub root: PathBuf,
     /// Index 0 is the root. A parent always comes before its children.
@@ -85,6 +93,10 @@ const TYPES: &[(&str, &[&str])] = &[
 fn type_index(name: &std::ffi::OsStr) -> usize {
     let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     TYPES.iter().position(|(_, list)| list.contains(&ext.as_str())).unwrap_or(TYPES.len())
+}
+
+fn type_name(i: usize) -> &'static str {
+    TYPES.get(i).map_or("Other", |t| t.0)
 }
 
 const SHARDS: usize = 64;
@@ -199,7 +211,7 @@ impl Collector<'_> {
 }
 
 fn new_folder(name: OsString, parent: u32) -> Folder {
-    Folder { name, parent, own_bytes: 0, own_files: 0, bytes: 0, allocated: 0, files: 0, folders: 0, children: vec![] }
+    Folder { name, parent, own_bytes: 0, own_files: 0, bytes: 0, allocated: 0, files: 0, folders: 0, before: None, children: vec![] }
 }
 
 pub fn analyze(root: &Path, job: &JobToken) -> std::io::Result<Analysis> {
@@ -221,6 +233,9 @@ pub fn analyze(root: &Path, job: &JobToken) -> std::io::Result<Analysis> {
     };
     walk(vec![(root.clone(), 0)], &c, job, health::is_rotational(&root));
     let mut folders = c.folders.into_inner();
+    if folders.len() == 1 && c.inaccessible.load(Relaxed) == 1 {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Windows did not let Cleanzo read it"));
+    }
     // Children always follow their parent, so one backwards pass adds every total up.
     for i in (1..folders.len()).rev() {
         let f = &folders[i];
@@ -237,7 +252,7 @@ pub fn analyze(root: &Path, job: &JobToken) -> std::io::Result<Analysis> {
         .types
         .iter()
         .enumerate()
-        .map(|(i, t)| TypeUsage { name: TYPES.get(i).map_or("Other", |t| t.0).into(), bytes: t.0.load(Relaxed), files: t.1.load(Relaxed) })
+        .map(|(i, t)| TypeUsage { name: type_name(i).into(), bytes: t.0.load(Relaxed), files: t.1.load(Relaxed) })
         .filter(|t| t.files > 0)
         .collect();
     types.sort_by_key(|t| Reverse(t.bytes));
@@ -265,6 +280,66 @@ impl Analysis {
         let mut p = self.root.clone();
         p.extend(names.into_iter().rev());
         p
+    }
+
+    /// Rebuild child lists after loading. False when the data does not form a valid tree.
+    pub fn relink(&mut self) -> bool {
+        let n = self.folders.len();
+        if n == 0 || self.files.iter().any(|f| f.folder as usize >= n) {
+            return false;
+        }
+        for i in 1..n {
+            let parent = self.folders[i].parent as usize;
+            if parent >= i {
+                return false;
+            }
+            self.folders[parent].children.push(i as u32);
+        }
+        true
+    }
+
+    /// Note how much each folder held in an earlier scan of the same place.
+    pub fn compare_with(&mut self, old: &Self) {
+        // Pairs of (new folder, same folder in the old scan). No match means it is new.
+        let mut stack = vec![(0u32, Some(0u32))];
+        while let Some((new, was)) = stack.pop() {
+            self.folders[new as usize].before = Some(was.map_or(0, |w| old.folders[w as usize].bytes));
+            let names: HashMap<&OsString, u32> = was
+                .map(|w| old.folders[w as usize].children.iter().map(|c| (&old.folders[*c as usize].name, *c)).collect())
+                .unwrap_or_default();
+            stack.extend(self.folders[new as usize].children.iter().map(|c| (*c, names.get(&self.folders[*c as usize].name).copied())));
+        }
+    }
+
+    /// Take files that were just cleaned out of every total.
+    pub fn without(mut self, gone: &HashSet<(u64, u128)>) -> Self {
+        let (cleaned, kept) =
+            std::mem::take(&mut self.files).into_iter().partition(|f| gone.contains(&(f.identity.volume, f.identity.file_id)));
+        self.files = kept;
+        let cleaned: Vec<BigFile> = cleaned;
+        for f in cleaned {
+            let size = f.identity.size;
+            let kind = type_name(type_index(&f.name));
+            if let Some(t) = self.types.iter_mut().find(|t| t.name == kind) {
+                t.bytes = t.bytes.saturating_sub(size);
+                t.files = t.files.saturating_sub(1);
+            }
+            let own = &mut self.folders[f.folder as usize];
+            own.own_bytes = own.own_bytes.saturating_sub(size);
+            own.own_files = own.own_files.saturating_sub(1);
+            let mut at = f.folder;
+            loop {
+                let d = &mut self.folders[at as usize];
+                d.bytes = d.bytes.saturating_sub(size);
+                d.allocated = d.allocated.saturating_sub(size);
+                d.files = d.files.saturating_sub(1);
+                if at == 0 {
+                    break;
+                }
+                at = d.parent;
+            }
+        }
+        self
     }
 
     pub fn file_path(&self, f: &BigFile) -> PathBuf {

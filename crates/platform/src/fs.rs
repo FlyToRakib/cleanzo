@@ -113,10 +113,14 @@ pub fn query(handle: &impl AsRawHandle) -> WinResult<FileInfo> {
     let handle = h(handle);
     let basic: FILE_BASIC_INFO = get(handle, FileBasicInfo)?;
     let std: FILE_STANDARD_INFO = get(handle, FileStandardInfo)?;
-    let id: FILE_ID_INFO = get(handle, FileIdInfo)?;
+    // FAT and exFAT have no stable file IDs. Zero marks that, and every change refuses it.
+    let (volume, file_id) = match get::<FILE_ID_INFO>(handle, FileIdInfo) {
+        Ok(id) => (id.VolumeSerialNumber, u128::from_le_bytes(id.FileId.Identifier)),
+        Err(_) => (volume_serial(handle)?, 0),
+    };
     Ok(FileInfo {
-        volume: id.VolumeSerialNumber,
-        file_id: u128::from_le_bytes(id.FileId.Identifier),
+        volume,
+        file_id,
         size: std.EndOfFile as u64,
         allocated: std.AllocationSize as u64,
         created: basic.CreationTime,
@@ -124,6 +128,13 @@ pub fn query(handle: &impl AsRawHandle) -> WinResult<FileInfo> {
         attributes: basic.FileAttributes,
         links: std.NumberOfLinks,
     })
+}
+
+fn volume_serial(handle: HANDLE) -> WinResult<u64> {
+    let mut i = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the out pointer is valid for the call.
+    unsafe { GetFileInformationByHandle(handle, &mut i) }.map_err(io_err)?;
+    Ok(i.dwVolumeSerialNumber.into())
 }
 
 pub fn info(path: &Path) -> WinResult<FileInfo> {

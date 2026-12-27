@@ -36,6 +36,11 @@
     "allow-get-exclusions",
     "allow-pick-exclusion",
     "allow-remove-exclusion",
-    "allow-pick-folder"
+    "allow-pick-folder",
+    "allow-get-running-jobs",
+    "allow-get-saved-scans",
+    "allow-open-scan",
+    "allow-delete-scans",
+    "allow-repair"
   ]
 }

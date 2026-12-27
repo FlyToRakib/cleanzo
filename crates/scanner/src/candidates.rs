@@ -45,13 +45,13 @@ impl Conditions {
     /// Why files owned by these programs must wait, if they must.
     pub fn blocked(&self, closed: &[String], defer_during_install: bool) -> Option<String> {
         if defer_during_install && self.installing {
-            return Some("An installer is running or Windows needs a restart. Restart, then scan again.".into());
+            return Some("An installer is running or Windows needs a restart. Restart Windows first.".into());
         }
         if closed.is_empty() {
             return None;
         }
         let Some(r) = &self.running else { return Some("Could not check which apps are open.".into()) };
-        closed.iter().find(|c| r.names.contains(*c)).map(|c| format!("Close {} first, then scan again.", c.trim_end_matches(".exe")))
+        closed.iter().find(|c| r.names.contains(*c)).map(|c| format!("{c} is running. Close it to clean this."))
     }
 }
 

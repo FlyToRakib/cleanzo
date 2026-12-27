@@ -128,6 +128,16 @@ impl Jobs {
         Ok(id)
     }
 
+    /// Jobs still running, for a window that was reloaded.
+    pub fn running(&self) -> Vec<JobProgress> {
+        self.0.jobs.lock().values().filter(|j| j.last.state == JobState::Running).map(|j| j.last.clone()).collect()
+    }
+
+    /// True while anything on disk is being changed.
+    pub fn changing(&self) -> bool {
+        self.0.mutation.is_locked() || self.running().iter().any(|j| j.kind == "cleanup")
+    }
+
     pub fn cancel(&self, id: &str) {
         if let Some(j) = self.0.jobs.lock().get(id) {
             j.token.cancel();

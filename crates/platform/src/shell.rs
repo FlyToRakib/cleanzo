@@ -5,7 +5,7 @@ use crate::{ComScope, WinResult, io_err};
 use std::path::Path;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL};
 use windows::core::{PCWSTR, w};
 
 #[derive(Debug, Clone, Copy)]
@@ -27,6 +27,13 @@ pub fn open_tool(tool: Tool) -> WinResult<()> {
     // SAFETY: all strings are static literals.
     let r = unsafe { ShellExecuteW(None, w!("open"), target, None, None, SW_SHOWNORMAL) };
     if r.0 as usize > 32 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
+/// A plain Windows message, for when the app itself cannot open.
+pub fn alert(text: &str) {
+    let t = wide(text);
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe { MessageBoxW(None, PCWSTR(t.as_ptr()), w!("Cleanzo"), MB_OK | MB_ICONERROR) };
 }
 
 /// Show an item in Explorer without opening it.
