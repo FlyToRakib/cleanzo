@@ -221,7 +221,8 @@ fn recreate_parents(policy: &Policy, chain: &mut ChainLock, dir: &Path) -> Resul
 pub fn purge(policy: &Policy, store: &Store, id: &str) -> Result<u64> {
     let row = store.quarantine_by_id(id).map_err(db)?.ok_or_else(|| AppError::NotFound("this quarantine item".into()))?;
     let path = payload(policy, &row.entry)?;
-    if row.entry.state == QuarantineState::Missing && fs::info(&path).is_err() {
+    let gone = fs::info(&path).is_err_and(|e| matches!(e.raw_os_error(), Some(2 | 3)));
+    if gone && matches!(row.entry.state, QuarantineState::Missing | QuarantineState::Held) {
         // Nothing is left to delete. This only takes the line off the list.
         store.set_quarantine_state(id, QuarantineState::Purged).map_err(db)?;
         return Ok(0);

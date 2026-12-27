@@ -631,7 +631,6 @@ fn quarantine_respects_its_limit_and_missing_items_can_be_dismissed() {
 
     let one = s.engine.quarantine().unwrap()[0].clone();
     fs::remove_file(s.local(r"Cleanzo\quarantine").join(&one.batch_id).join(&one.id)).unwrap();
-    s.engine.store().set_quarantine_state(&one.id, QuarantineState::Missing).unwrap();
     assert_eq!(s.engine.restore(std::slice::from_ref(&one.id)).unwrap().len(), 1);
     assert_eq!(s.engine.purge(&[one.id]).unwrap().len(), 0);
     assert_eq!(s.engine.quarantine().unwrap().len(), 1);
@@ -792,9 +791,16 @@ fn a_full_drive_never_costs_a_file() {
         drop(filler);
         let job = s.engine.execute_plan(&plan.plan_id, &plan.digest).unwrap();
         let end = s.wait(&job);
-        println!("full drive: {:?} {:?}", end.state, end.error);
+        let off = s.engine.dashboard().unwrap().mutation_disabled;
+        println!("full drive: {:?} {:?}, cleaning off: {off:?}", end.state, end.error);
+        fs::remove_file(root.join("filler")).unwrap();
+        if off.is_some() {
+            s.engine.repair().unwrap();
+        }
+        // Nothing waits for a restart: every file is in place or listed.
+        let left = count_files(&s.local("Temp"));
+        assert_eq!(left + s.engine.quarantine().unwrap().len() as u64, 400);
     }
-    fs::remove_file(root.join("filler")).unwrap();
     let e = Sandbox::open(&root);
     assert!(e.dashboard().unwrap().mutation_disabled.is_none());
     let left = count_files(&root.join(r"Users\me\AppData\Local\Temp"));

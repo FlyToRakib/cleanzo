@@ -539,6 +539,12 @@ impl Engine {
             let mut s = self.sessions.lock();
             used.iter().filter_map(|k| s.remove(k)).next_back()
         };
+        if ran.is_err() {
+            // Items already moved must show up in quarantine now, not after a restart.
+            if let Err(e) = self.settle() {
+                *self.disabled.lock() = Some(format!("Cleaning is off because the last cleanup could not be recorded: {e}."));
+            }
+        }
         let (mut report, removed) = ran?;
         // The files are already changed, so a problem here must not hide the report.
         let noted = self.store.add_history(&HistoryEntry {
