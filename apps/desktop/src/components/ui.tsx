@@ -25,8 +25,8 @@ export function Button({ variant = "secondary", className = "", ...rest }: Butto
 
 export function Header({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="mb-6 flex items-start justify-between gap-6">
-      <div className="max-w-[62ch]">
+    <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div className="max-w-[62ch] min-w-[320px] flex-1">
         <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{title}</h1>
         {children && <p className="mt-1.5 text-muted">{children}</p>}
       </div>
@@ -114,9 +114,24 @@ export function ScanProgress({ job }: { job: JobProgress }) {
   );
 }
 
-export function Notice({ tone = "warn", children, onClose }: { tone?: "warn" | "danger"; children: ReactNode; onClose?: () => void }) {
+/** Slim progress for a rescan, so the earlier result stays usable meanwhile. */
+export function RescanProgress({ job }: { job: JobProgress }) {
   return (
-    <div role="alert" className={`mb-5 flex items-start justify-between gap-4 rounded-xl px-4 py-3 ${tone === "warn" ? "bg-warn-soft text-warn" : "bg-danger-soft text-danger"}`}>
+    <Panel className="mb-5 px-5 py-4" label="Scan progress">
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <p className="nums">
+          <span className="font-semibold">{job.phase}</span> <span className="text-muted">{count(job.items)} items, {bytes(job.bytes)}. The last result stays here until this one is ready.</span>
+        </p>
+        <Button onClick={() => void api.cancel(job.jobId)}>Stop scan</Button>
+      </div>
+      <Progress value={job.total ? job.items / job.total : null} />
+    </Panel>
+  );
+}
+
+export function Notice({ tone = "warn", children, onClose }: { tone?: "good" | "warn" | "danger"; children: ReactNode; onClose?: () => void }) {
+  return (
+    <div role={tone === "good" ? "status" : "alert"} className={`mb-5 flex items-start justify-between gap-4 rounded-xl px-4 py-3 ${{ good: "bg-accent-soft text-accent", warn: "bg-warn-soft text-warn", danger: "bg-danger-soft text-danger" }[tone]}`}>
       <div>{children}</div>
       {onClose && (
         <button type="button" aria-label="Dismiss" onClick={onClose}>

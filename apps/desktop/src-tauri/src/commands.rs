@@ -51,6 +51,11 @@ commands! {
     get_settings() -> Settings = |e| e.settings();
     save_settings(settings: Settings) -> Settings = |e| e.save_settings(settings);
     get_exclusions() -> Vec<Exclusion> = |e| e.exclusions();
+    get_running_jobs() -> Vec<JobProgress> = |e| Ok(e.running_jobs());
+    get_saved_scans() -> Vec<SavedScan> = |e| Ok(e.saved_scans());
+    open_scan(id: String) -> String = |e| e.open_scan(&id);
+    delete_scans() -> () = |e| e.delete_scans();
+    repair() -> String = |e| e.repair();
     remove_exclusion(id: i64) -> () = |e| e.remove_exclusion(id);
 }
 
@@ -103,5 +108,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         pick_exclusion,
         remove_exclusion,
         pick_folder,
+        get_running_jobs,
+        get_saved_scans,
+        open_scan,
+        delete_scans,
+        repair,
     ]
 }

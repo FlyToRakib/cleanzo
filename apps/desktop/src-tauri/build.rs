@@ -28,6 +28,11 @@ const COMMANDS: &[&str] = &[
     "pick_exclusion",
     "remove_exclusion",
     "pick_folder",
+    "get_running_jobs",
+    "get_saved_scans",
+    "open_scan",
+    "delete_scans",
+    "repair",
 ];
 
 fn main() {

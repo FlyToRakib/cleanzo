@@ -5,10 +5,10 @@ use ts_rs::TS;
 
 macro_rules! dto {
     ($($(#[$m:meta])* pub struct $name:ident { $($body:tt)* })*) => {$(
-        $(#[$m])*
         #[derive(Debug, Clone, Serialize, Deserialize, TS)]
         #[serde(rename_all = "camelCase")]
         #[ts(export)]
+        $(#[$m])*
         pub struct $name { $($body)* }
     )*};
 }
@@ -25,7 +25,7 @@ macro_rules! dto_enum {
 
 /// Stable identity of a file as observed under a handle or directory listing.
 /// Backend only: it is never sent to the UI and never accepted from it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FileIdentity {
     pub volume: u64,
     pub file_id: u128,
@@ -142,6 +142,8 @@ dto! {
         pub rejected_count: u64,
         pub expires_ms: i64,
         pub groups: Vec<PlanGroup>,
+        /// The first hand-picked files by name, so personal files are never approved unseen.
+        pub paths: Vec<String>,
     }
 
     pub struct PlanGroup {
@@ -167,6 +169,8 @@ dto! {
         pub free_after: u64,
         pub cancelled: bool,
         pub reasons: Vec<SkipReason>,
+        /// The same scan without the removed files, when the user can carry on from it.
+        pub next_scan_id: Option<String>,
     }
 
     pub struct JobProgress {
@@ -193,6 +197,8 @@ dto! {
         pub files: u64,
         pub folders: u64,
         pub has_children: bool,
+        /// Growth since the previous scan of the same place. `None` without one.
+        pub change: Option<i64>,
     }
 
     pub struct FolderView {
@@ -222,6 +228,25 @@ dto! {
         pub elapsed_ms: u64,
         pub cancelled: bool,
         pub types: Vec<TypeUsage>,
+        pub finished_ms: i64,
+        /// When the scan it is compared with was made.
+        pub previous_ms: Option<i64>,
+        /// Files were cleaned after this scan, so sizes may be out of date.
+        pub cleaned_since: bool,
+    }
+
+    /// A Storage Analyzer result kept on this PC.
+    pub struct SavedScan {
+        /// Scan ID once opened.
+        pub id: String,
+        pub root: String,
+        pub finished_ms: i64,
+        pub bytes: u64,
+        pub files: u64,
+        /// Space the saved result itself takes.
+        pub stored_bytes: u64,
+        /// False when that drive is not connected or a different one uses its letter.
+        pub connected: bool,
     }
 
     pub struct LargeFileQuery {
@@ -298,6 +323,8 @@ dto! {
 
     pub struct Exclusion { pub id: i64, pub path: String }
 
+    /// Missing values take their default, so a new setting never locks out an older database.
+    #[serde(default)]
     pub struct Settings {
         pub theme: Theme,
         /// Minimum age for temporary files. Clamped to 7..=90 days.
@@ -309,6 +336,8 @@ dto! {
         /// Clamped to 7..=365 days.
         pub history_days: u32,
         pub keep_cache_in_quarantine: bool,
+        /// Keep Storage Analyzer results between sessions.
+        pub keep_scans: bool,
     }
 
     pub struct Dashboard {
@@ -333,6 +362,7 @@ impl Default for Settings {
             quarantine_cap_mb: 2048,
             history_days: 90,
             keep_cache_in_quarantine: false,
+            keep_scans: true,
         }
     }
 }
@@ -421,6 +451,14 @@ mod tests {
     fn settings_cannot_leave_safe_bounds() {
         let s = Settings { temp_age_days: 0, quarantine_days: 0, quarantine_cap_mb: 0, history_days: 0, ..Default::default() }.clamped();
         assert_eq!((s.temp_age_days, s.quarantine_days, s.quarantine_cap_mb, s.history_days), (7, 1, 256, 7));
+    }
+
+    #[test]
+    fn settings_from_an_older_version_still_load() {
+        let old =
+            r#"{"theme":"dark","tempAgeDays":30,"quarantineDays":7,"quarantineCapMb":2048,"historyDays":90,"keepCacheInQuarantine":true}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!((s.temp_age_days, s.keep_cache_in_quarantine, s.keep_scans), (30, true, true));
     }
 
     #[test]

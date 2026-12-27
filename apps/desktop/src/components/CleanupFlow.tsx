@@ -12,7 +12,7 @@ const text: Record<Action, { title: string; button: string; effect: string; done
 };
 
 export function CleanupFlow() {
-  const { flow, approve, closeFlow, jobs } = useApp();
+  const { flow, approve, closeFlow, closing, jobs } = useApp();
   if (!flow) return null;
   if (flow.stage === "planning") return <Modal title="Checking your selection" description="Cleanzo is checking every item against its safety rules." onClose={closeFlow} />;
   if (flow.stage === "error")
@@ -35,6 +35,17 @@ export function CleanupFlow() {
           </>
         }
       >
+        {plan.paths.length > 0 && (
+          <ul aria-label="Files" className="mb-3 max-h-64 divide-y divide-line overflow-y-auto rounded-lg border border-line">
+            {plan.paths.map((p) => (
+              <li key={p} className="px-4 py-2" title={p}>
+                <div className="truncate font-medium">{p.slice(p.lastIndexOf("\\") + 1)}</div>
+                <div className="truncate text-xs text-muted">{p.slice(0, p.lastIndexOf("\\"))}</div>
+              </li>
+            ))}
+            {plan.itemCount > plan.paths.length && <li className="px-4 py-2 text-muted">and {plural(plan.itemCount - plan.paths.length, "more file", "more files")}</li>}
+          </ul>
+        )}
         <ul className="divide-y divide-line rounded-lg border border-line">
           {plan.groups.map((g, i) => (
             <li key={i} className="flex justify-between gap-4 px-4 py-2.5">
@@ -57,7 +68,7 @@ export function CleanupFlow() {
     return (
       <Modal
         title={job?.phase ?? "Starting"}
-        description={job ? `${count(job.items)} of ${count(job.total ?? flow.plan.itemCount)} items` : "Preparing"}
+        description={job?.total ? `${count(job.items)} of ${count(job.total)} items` : "Preparing"}
         footer={
           <Button disabled={!job} onClick={() => job && void api.cancel(job.jobId)}>
             Stop
@@ -65,6 +76,7 @@ export function CleanupFlow() {
         }
       >
         <Progress value={job?.total ? job.items / job.total : null} />
+        {closing && <p role="alert" className="mt-3 text-warn">Cleanzo is still working. Stop it or wait until it is done, then close the window.</p>}
       </Modal>
     );
   }

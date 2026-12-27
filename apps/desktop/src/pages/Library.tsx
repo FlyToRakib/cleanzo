@@ -1,5 +1,6 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Archive, History, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, Checkbox, Empty, Header, Modal, Notice, Panel, Switch, Tag } from "../components/ui";
 import { api } from "../lib/api";
 import type { Settings } from "../lib/bindings/Settings";
@@ -17,8 +18,8 @@ export function Health() {
       <Header title="Disk Health">What your drives report to Windows. Many drives share details only with administrators, so a missing answer is normal.</Header>
       <Panel label="Drives">
         <ul className="divide-y divide-line">
-          {data?.map((d) => (
-            <li key={d.name + d.sizeBytes} className="flex items-center justify-between gap-4 px-5 py-4">
+          {data?.map((d, i) => (
+            <li key={i} className="flex items-center justify-between gap-4 px-5 py-4">
               <div>
                 <div className="font-semibold">{d.name}</div>
                 <div className="nums text-muted">{d.mediaType}, {d.busType}, {bytes(d.sizeBytes)}</div>
@@ -60,13 +61,18 @@ export function Quarantine() {
   const [now] = useState(() => Date.now());
   const items = data ?? [];
   const chosen = items.filter((i) => picked.has(i.id));
+  const restorable = chosen.filter((i) => i.state === "held");
+  const box = useRef<HTMLDivElement>(null);
+  // Caches can put many thousands of files here.
+  const rows = useVirtualizer({ count: items.length, getScrollElement: () => box.current, estimateSize: () => 60, overscan: 8, initialRect: { width: 800, height: 480 } });
   const expired = items.filter((i) => i.expiresMs < now);
-  const run = async (act: (ids: string[]) => ReturnType<typeof api.restore>, done: string) => {
+  const run = async (act: (ids: string[]) => ReturnType<typeof api.restore>, list: typeof items, done: string) => {
     setBusy(true);
     setConfirm(false);
     try {
-      const failed = await act(chosen.map((c) => c.id));
-      notify(failed.length === 0 ? `${plural(chosen.length, "item")} ${done}.` : `${plural(failed.length, "item")} could not be changed. ${failed[0]!.reason}`);
+      const failed = await act(list.map((c) => c.id));
+      if (failed.length === 0) notify(`${plural(list.length, "item")} ${done}.`, "good");
+      else notify(`${plural(list.length - failed.length, "item")} ${done}. ${plural(failed.length, "item")} stayed in quarantine: ${failed[0]!.reason}`);
       setPicked(new Set());
     } catch (e) {
       notify(message(e));
@@ -87,38 +93,51 @@ export function Quarantine() {
       {data && items.length === 0 ? (
         <Empty icon={<Archive size={26} />} title="Quarantine is empty">App leftovers go here when you clean them.</Empty>
       ) : (
-        <Panel label="Quarantined items">
-          <ul className="divide-y divide-line">
-            {items.map((i) => (
-              <li key={i.id} className="flex items-center gap-4 px-5 py-3">
-                <Checkbox checked={picked.has(i.id)} disabled={i.state !== "held"} label={`Select ${i.originalPath}`} onChange={(on) => setPicked((p) => {
+        <Panel className="overflow-hidden" label="Quarantined items">
+          <div className="nums flex items-center gap-4 border-b border-line px-5 py-2.5 text-muted">
+            <Checkbox
+              label="Select everything in quarantine"
+              checked={chosen.length === 0 ? false : chosen.length === items.length ? true : "indeterminate"}
+              onChange={() => setPicked(chosen.length === items.length ? new Set() : new Set(items.map((i) => i.id)))}
+            />
+            {chosen.length > 0 ? `${plural(chosen.length, "item")} selected, ${bytes(chosen.reduce((a, c) => a + c.bytes, 0))}` : `${plural(items.length, "item")}, ${bytes(items.reduce((a, c) => a + c.bytes, 0))}`}
+          </div>
+          <div ref={box} className="max-h-[max(300px,calc(100vh-340px))] overflow-y-auto">
+          <ul className="relative" style={{ height: rows.getTotalSize() }}>
+            {rows.getVirtualItems().map((row) => {
+              const i = items[row.index]!;
+              return (
+              <li key={i.id} className="absolute inset-x-0 flex h-[60px] items-center gap-4 border-b border-line px-5" style={{ top: row.start }}>
+                <Checkbox checked={picked.has(i.id)} label={`Select ${i.originalPath}`} onChange={(on) => setPicked((p) => {
                   const next = new Set(p);
                   if (on) next.add(i.id);
                   else next.delete(i.id);
                   return next;
                 })} />
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium">{i.reason}</div>
+                  <div className="truncate font-medium">{i.reason}</div>
                   <div className="selectable truncate text-xs text-muted" title={i.originalPath}>{i.originalPath}</div>
                 </div>
                 {i.state === "missing" ? <Tag tone="warn">Missing from disk</Tag> : <span className="text-muted">Keep until {date(i.expiresMs)}</span>}
                 <span className="nums w-20 text-right font-medium">{bytes(i.bytes)}</span>
               </li>
-            ))}
+              );
+            })}
           </ul>
+          </div>
         </Panel>
       )}
       {items.length > 0 && (
         <div className="mt-4 flex justify-end gap-2">
           <Button disabled={chosen.length === 0 || busy} onClick={() => setConfirm(true)}>Delete permanently</Button>
-          <Button variant="primary" disabled={chosen.length === 0 || busy} onClick={() => void run(api.restore, "restored")}>Restore</Button>
+          <Button variant="primary" disabled={restorable.length === 0 || busy} onClick={() => void run(api.restore, restorable, "restored")}>{busy ? "Working" : "Restore"}</Button>
         </div>
       )}
       {confirm && (
         <Modal title="Delete these for good?" description={`${plural(chosen.length, "item")}, ${bytes(chosen.reduce((a, c) => a + c.bytes, 0))}. This cannot be undone.`} onClose={() => setConfirm(false)} footer={
           <>
             <Button onClick={() => setConfirm(false)}>Cancel</Button>
-            <Button variant="danger" onClick={() => void run(api.purge, "deleted")}>Delete permanently</Button>
+            <Button variant="danger" onClick={() => void run(api.purge, chosen, "deleted")}>Delete permanently</Button>
           </>
         } />
       )}
@@ -164,9 +183,17 @@ export function SettingsPage() {
   const { touch, notify, setTheme } = useApp();
   const { data: s } = useLoad(api.settings, "settings");
   const { data: exclusions } = useLoad(api.exclusions, "exclusions");
+  const scans = useLoad(api.savedScans, "saved").data ?? [];
   const version = useLoad(api.dashboard, "dashboard").data?.appVersion;
   if (!s) return <Header title="Settings" />;
   const act = (work: Promise<unknown>) => work.then(touch, (e) => notify(message(e)));
+  const forget = () =>
+    void act(
+      api.deleteScans().then(() => {
+        useApp.setState((st) => ({ scans: { ...st.scans, analysis: undefined } }));
+        notify("Saved scans deleted.", "good");
+      }),
+    );
   const save = (change: Partial<Settings>) => {
     if (change.theme) setTheme(change.theme);
     void act(api.saveSettings({ ...s, ...change }));
@@ -227,6 +254,8 @@ export function SettingsPage() {
       <h2 className="mt-7 mb-3 text-lg font-semibold">Privacy</h2>
       <Panel label="Privacy">
         <ul className="divide-y divide-line">
+          {row("Keep Storage Analyzer scans", "Opens your last scan right away and shows what grew. Scans hold file and folder names and stay on this PC. Turning this off deletes them.", <Switch label="Keep Storage Analyzer scans" checked={s.keepScans} onChange={(v) => save({ keepScans: v })} />)}
+          {row("Saved scans", scans.length > 0 ? `${plural(scans.length, "scan")}, using ${bytes(scans.reduce((a, x) => a + x.storedBytes, 0))}` : "None", <Button disabled={scans.length === 0} onClick={forget}>Delete</Button>)}
           {row("Keep activity for", "Older entries are removed when Cleanzo starts.", pick("historyDays", "Activity time", [7, 30, 90, 180, 365], days))}
           {row("Clear activity", "Removes the activity list and file names in the finished safety log. Quarantine is not affected.", <Button onClick={() => void act(api.clearHistory())}>Clear</Button>)}
         </ul>

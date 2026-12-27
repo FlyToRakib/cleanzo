@@ -40,6 +40,7 @@ function BinDialog({ onClose }: { onClose: () => void }) {
     if (!data) return;
     try {
       await api.emptyBin(data[1]);
+      notify("The Recycle Bin is empty.", "good");
     } catch (e) {
       notify(message(e));
     }
@@ -64,12 +65,13 @@ function BinDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function Overview() {
-  const { go, scan, jobs, scans } = useApp();
+  const { go, scan, jobs, scans, touch, notify } = useApp();
   const { data, error } = useLoad(api.dashboard, "dashboard");
+  const repair = () => api.repair().then((m) => { notify(m, "good"); touch(); }, (e) => notify(message(e)));
   const [bin, setBin] = useState(false);
   const job = running(jobs, "scan:smart");
   const summary = useLoad(async () => (scans.smart ? api.summary(scans.smart) : null), scans.smart ?? "none").data;
-  const found = summary?.groups.reduce((a, g) => a + g.bytes, 0) ?? 0;
+  const found = summary?.groups.reduce((a, g) => a + (g.blockedReason ? 0 : g.bytes), 0) ?? 0;
 
   const line = (title: string, detail: string, action: string, onClick: () => void, disabled = false) => (
     <li className="flex items-center justify-between gap-4 px-5 py-3.5">
@@ -92,7 +94,14 @@ export function Overview() {
     <>
       <Header title="Your storage">See what uses space, then choose what to clean. Nothing is removed until you approve it.</Header>
       {error && <Notice tone="danger">{error}</Notice>}
-      {data?.mutationDisabled && <Notice tone="danger">{data.mutationDisabled}</Notice>}
+      {data?.mutationDisabled && (
+        <Notice tone="danger">
+          {data.mutationDisabled} Scanning still works. Repair starts a new safety log and keeps the damaged one, your settings and your quarantine.
+          <div className="mt-3">
+            <Button onClick={() => void repair()}>Repair</Button>
+          </div>
+        </Notice>
+      )}
       <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-5">
         <Panel className="p-6" label="Drives">
           <ul className="divide-y divide-line">{data?.volumes.map((v) => <Drive key={v.id} v={v} />)}</ul>

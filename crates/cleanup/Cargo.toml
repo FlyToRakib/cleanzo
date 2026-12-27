@@ -14,6 +14,8 @@ cleanzo-safety.workspace = true
 cleanzo-persistence.workspace = true
 uuid.workspace = true
 tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

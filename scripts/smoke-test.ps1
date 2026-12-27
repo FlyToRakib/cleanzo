@@ -47,6 +47,15 @@ $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(10000)) { throw 'The app did not close' }
 if (-not (Test-Path $canary)) { throw 'Starting the app removed a file' }
 
+# It must open its own data again.
+if (-not (Test-Path (Join-Path $data 'settings-backup.json'))) { throw 'The settings copy was not created' }
+$again = Start-Process $exe.FullName -PassThru
+Start-Sleep 5
+$again.Refresh()
+if ($again.HasExited -or $again.MainWindowTitle -ne 'Cleanzo') { throw 'The app did not start a second time' }
+$again.CloseMainWindow() | Out-Null
+if (-not $again.WaitForExit(10000)) { throw 'The app did not close the second time' }
+
 Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait
 $until = (Get-Date).AddSeconds(20)
 while ((Test-Path $exe.FullName) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300 }

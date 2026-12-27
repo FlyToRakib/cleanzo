@@ -20,6 +20,11 @@ Every phase must keep these true. Each one has tests.
 10. Development and tests only ever mutate files they created inside a sandbox folder. A
     `confine` root in the policy enforces this below every other check.
 
+11. A saved scan is only a list to look at. Removing a file from it passes the same checks as a
+    fresh scan, so a file that changed since then is skipped. Cleaning never uses saved scans.
+12. Quarantine describes itself: each batch carries a manifest, so a lost or damaged database
+    never strands a quarantined file.
+
 ## Architecture
 
 ```
@@ -43,6 +48,12 @@ React UI -> typed Tauri commands (opaque IDs) -> engine (jobs, sessions, sealed 
 | 5 Desktop app | All screens, themes, accessibility | UI tests, visual review |
 | 6 Distribution | Installer, checksums, CI build, install smoke test | Green CI, app launches |
 | 7 Real-machine check | Read-only scans on real disks; cleanup in sandbox only | No real file changed |
+
+## Saved scans
+
+One file per drive or folder under `scans`, at most 12: a header, then compressed data with a hash.
+A damaged or older file is ignored and the user scans again. A stopped scan never replaces a complete
+one. A new scan is compared with the last one, folder by folder, to show growth.
 
 ## Deliberately later
 

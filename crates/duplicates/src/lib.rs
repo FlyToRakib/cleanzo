@@ -83,7 +83,11 @@ pub fn find(roots: &[PathBuf], policy: &Policy, job: &JobToken) -> std::io::Resu
     let mut slow = false;
     for (i, r) in roots.iter().enumerate() {
         let r = fs::canonical_dir(r)?;
-        volumes.push(fs::info(&r)?.volume);
+        let info = fs::info(&r)?;
+        if info.file_id == 0 {
+            return Err(std::io::Error::other("this type of drive has no file IDs, which Cleanzo needs to remove copies safely"));
+        }
+        volumes.push(info.volume);
         slow |= health::is_rotational(&r);
         tagged.push((r, i));
     }

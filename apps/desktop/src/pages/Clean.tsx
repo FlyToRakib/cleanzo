@@ -14,7 +14,7 @@ type Kind = "smart" | "deep" | "leftovers";
 
 const copy = {
   smart: { title: "Smart Clean", icon: <Sparkles size={26} />, intro: "Old temporary files and rebuildable system caches. These are safe to select by default.", start: "Find disposable files", hint: "Only files that have been idle for at least 7 days are listed." },
-  deep: { title: "Deep Clean", icon: <Layers size={26} />, intro: "Browser, app and developer caches. Cleaning them is safe, but apps may start slower or download again.", start: "Look deeper", hint: "Close your browsers first, or their caches are left out." },
+  deep: { title: "Deep Clean", icon: <Layers size={26} />, intro: "Browser, app and developer caches. Cleaning them is safe, but apps may start slower or download again.", start: "Look deeper", hint: "A cache stays locked while its app is open. Close the app and it unlocks by itself." },
   leftovers: { title: "App Leftovers", icon: <PackageX size={26} />, intro: "Folders that removed apps left behind. Review each one. They move to quarantine, so you can get them back.", start: "Find leftover folders", hint: "Cleanzo compares your app folders with every installed app it can find." },
 } satisfies Record<Kind, object>;
 
@@ -57,7 +57,7 @@ function Results({ kind, summary }: { kind: Kind; summary: ScanSummary }) {
   const [keepCopy, setKeepCopy] = useState<boolean | null>(null);
   const quarantine = kind === "leftovers" || (keepCopy ?? settings?.keepCacheInQuarantine ?? false);
 
-  const chosen = summary.groups.filter((g) => selected.has(g.id));
+  const chosen = summary.groups.filter((g) => selected.has(g.id) && !g.blockedReason);
   const total = chosen.reduce((a, g) => a + g.bytes - (skippedBytes[g.id] ?? 0), 0);
   const toggle = (id: string, on: boolean) =>
     setSelected((s) => {
@@ -88,7 +88,7 @@ function Results({ kind, summary }: { kind: Kind; summary: ScanSummary }) {
       <Panel label="Scan results">
         <ul className="divide-y divide-line">
           {summary.groups.map((g) => (
-            <Group key={g.id} g={g} scanId={summary.scanId} checked={selected.has(g.id)} left={except[g.id]?.size ?? 0} onToggle={(on) => toggle(g.id, on)} onFiles={kind === "leftovers" ? undefined : () => setFiles(g)} />
+            <Group key={g.id} g={g} scanId={summary.scanId} checked={selected.has(g.id) && !g.blockedReason} left={except[g.id]?.size ?? 0} onToggle={(on) => toggle(g.id, on)} onFiles={kind === "leftovers" ? undefined : () => setFiles(g)} />
           ))}
         </ul>
       </Panel>

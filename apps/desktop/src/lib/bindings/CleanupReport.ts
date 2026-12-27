@@ -2,4 +2,8 @@
 import type { Action } from "./Action";
 import type { SkipReason } from "./SkipReason";
 
-export type CleanupReport = { action: Action, finishedMs: number, removedCount: number, removedBytes: number, skippedCount: number, failedCount: number, freeBefore: number, freeAfter: number, cancelled: boolean, reasons: Array<SkipReason>, };
+export type CleanupReport = { action: Action, finishedMs: number, removedCount: number, removedBytes: number, skippedCount: number, failedCount: number, freeBefore: number, freeAfter: number, cancelled: boolean, reasons: Array<SkipReason>, 
+/**
+ * The same scan without the removed files, when the user can carry on from it.
+ */
+nextScanId: string | null, };
