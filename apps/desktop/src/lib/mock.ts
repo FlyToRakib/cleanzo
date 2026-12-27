@@ -110,7 +110,7 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
           { id: "v3", mount: "G:\\", label: "Camera", fileSystem: "exFAT", totalBytes: 465 * GB, freeBytes: 286 * GB, isSystem: false, supportsCleanup: false },
         ],
         recycleBin: { items: 214, bytes: 5.2 * GB }, quarantineBytes: held.reduce((a, h) => a + h.bytes, 0), quarantineCount: held.length,
-        lastCleanup: history[0], lastScan: null, mutationDisabled: broken ? "Cleaning is off because the safety journal could not be opened: the database failed its integrity check." : null, appVersion: "0.1.0",
+        lastCleanup: history[0], lastScan: null, mutationDisabled: broken ? "Cleaning is off because the safety journal could not be opened: the database failed its integrity check." : null, appVersion: "0.2.0",
       };
     case "get_disk_health":
       return [
