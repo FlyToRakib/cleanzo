@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, onJob } from "./api";
+import { api, onBusy, onJob } from "./api";
 import type { CleanupReport } from "./bindings/CleanupReport";
 import type { JobProgress } from "./bindings/JobProgress";
 import type { PlanPreview } from "./bindings/PlanPreview";
@@ -13,9 +13,12 @@ export type Page =
 export type Flow =
   | { stage: "planning" }
   | { stage: "review"; plan: PlanPreview }
-  | { stage: "running"; plan: PlanPreview }
+  /** Without a plan when the window was reloaded during a cleanup. */
+  | { stage: "running"; plan: PlanPreview | null }
   | { stage: "done"; report: CleanupReport }
   | { stage: "error"; message: string };
+
+export type Tone = "good" | "warn";
 
 interface State {
   page: Page;
@@ -26,12 +29,14 @@ interface State {
   scans: Partial<Record<ScanKind, string>>;
   flow: Flow | null;
   flowKind: ScanKind | null;
-  notice: string | null;
+  notice: { text: string; tone: Tone } | null;
+  /** The user tried to close the window during a cleanup. */
+  closing: boolean;
   /** Changes whenever stored data may have changed, so pages reload. */
   revision: number;
   go: (page: Page) => void;
   setTheme: (theme: Theme) => void;
-  notify: (message: string | null) => void;
+  notify: (message: string | null, tone?: Tone) => void;
   touch: () => void;
   scan: (kind: ScanKind, roots?: string[]) => Promise<void>;
   review: (kind: ScanKind, request: PlanRequest) => Promise<void>;
@@ -50,17 +55,18 @@ export const useApp = create<State>((set, get) => ({
   flow: null,
   flowKind: null,
   notice: null,
+  closing: false,
   revision: 0,
   go: (page) => set({ page, notice: null }),
   setTheme: (theme) => set({ theme }),
-  notify: (notice) => set({ notice }),
+  notify: (text, tone = "warn") => set({ notice: text === null ? null : { text, tone } }),
   touch: () => set((s) => ({ revision: s.revision + 1 })),
   scan: async (kind, roots = []) => {
     set({ notice: null });
     try {
       await api.startScan(kind, roots);
     } catch (e) {
-      set({ notice: message(e) });
+      get().notify(message(e));
     }
   },
   review: async (flowKind, request) => {
@@ -74,7 +80,7 @@ export const useApp = create<State>((set, get) => ({
   approve: async () => {
     const { flow } = get();
     if (flow?.stage !== "review") return;
-    set({ flow: { stage: "running", plan: flow.plan } });
+    set({ flow: { stage: "running", plan: flow.plan }, closing: false });
     try {
       await api.executePlan(flow.plan.planId, flow.plan.digest);
     } catch (e) {
@@ -95,20 +101,28 @@ export const useApp = create<State>((set, get) => ({
         const id = p.resultId;
         set((s) => ({ scans: { ...s.scans, [kind]: id } }));
       }
-      if (p.state === "failed") set({ notice: p.error ?? "The scan failed." });
+      if (p.state === "failed") get().notify(p.error ?? "The scan failed.");
       get().touch();
     } else if (p.kind === "cleanup") {
       const kind = get().flowKind;
+      // The engine drops used results, or hands back a shorter list to carry on from.
+      const next = (id?: string) =>
+        kind && set((s) => ({ scans: { ...s.scans, ...(kind === "smart" || kind === "deep" ? { smart: undefined, deep: undefined } : { [kind]: id }) } }));
       if (p.state === "failed" || !p.resultId) {
         set({ flow: { stage: "error", message: p.error ?? "The cleanup did not finish." } });
+        next();
       } else {
         api.report(p.resultId).then(
-          (report) => set({ flow: { stage: "done", report } }),
-          (e) => set({ flow: { stage: "error", message: message(e) } }),
+          (report) => {
+            set({ flow: { stage: "done", report } });
+            next(report.nextScanId ?? undefined);
+          },
+          (e) => {
+            set({ flow: { stage: "error", message: message(e) } });
+            next();
+          },
         );
       }
-      // The engine drops used results; forget them here too.
-      if (kind) set((s) => ({ scans: { ...s.scans, [kind]: undefined } }));
       get().touch();
     }
   },
@@ -119,4 +133,13 @@ export const running = (jobs: Record<string, JobProgress>, kind: string) => {
   return j?.state === "running" ? j : undefined;
 };
 
-export const connect = () => onJob((p) => useApp.getState().onJob(p));
+/** Follow the engine. Jobs that started before a reload are picked up again. */
+export async function connect(): Promise<() => void> {
+  const stops = await Promise.all([onJob((p) => useApp.getState().onJob(p)), onBusy(() => useApp.setState({ closing: true }))]);
+  const jobs = await api.runningJobs().catch(() => []);
+  for (const j of jobs ?? []) {
+    useApp.getState().onJob(j);
+    if (j.kind === "cleanup" && !useApp.getState().flow) useApp.setState({ flow: { stage: "running", plan: null } });
+  }
+  return () => stops.forEach((s) => s());
+}

@@ -1,13 +1,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FolderOpen } from "lucide-react";
-import { useRef, useState } from "react";
-import { SourcePicker } from "../components/SourcePicker";
-import { Button, Checkbox, Header, Notice, Panel, ScanProgress } from "../components/ui";
+import { useDeferredValue, useRef, useState } from "react";
+import { AnalysisPage } from "../components/AnalysisPage";
+import { Button, Checkbox, Notice, Panel } from "../components/ui";
 import { api } from "../lib/api";
 import type { LargeFile } from "../lib/bindings/LargeFile";
 import type { SortKey } from "../lib/bindings/SortKey";
 import { bytes, date, plural } from "../lib/format";
-import { message, running, useApp } from "../lib/store";
+import { message, useApp } from "../lib/store";
 import { useLoad } from "../lib/useLoad";
 
 const MB = 1024 ** 2;
@@ -23,16 +23,10 @@ const types: Record<string, string[]> = {
 const field = "h-9 rounded-lg border border-line bg-surface px-3";
 
 export function LargeFiles() {
-  const { scan, scans, jobs } = useApp();
-  const job = running(jobs, "scan:analysis");
-  const id = scans.analysis;
   return (
-    <>
-      <Header title="Large Files" actions={id && !job && <Button onClick={() => useApp.setState((s) => ({ scans: { ...s.scans, analysis: undefined } }))}>Scan another</Button>}>
-        Your biggest files, largest first. Large does not mean unneeded, so nothing is selected for you.
-      </Header>
-      {job ? <ScanProgress job={job} /> : id ? <List key={id} scanId={id} /> : <SourcePicker onPick={(r) => void scan("analysis", [r])} />}
-    </>
+    <AnalysisPage title="Large Files" intro="Your biggest files, largest first. Large does not mean unneeded, so nothing is selected for you.">
+      {(id) => <List key={id} scanId={id} />}
+    </AnalysisPage>
   );
 }
 
@@ -45,13 +39,14 @@ function List({ scanId }: { scanId: string }) {
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Map<number, number>>(new Map());
   const [pages, setPages] = useState(1);
-  const query = { scanId, minBytes: min * MB, extensions: types[type] ?? [], olderThanDays: age, sort, search };
+  const query = { scanId, minBytes: min * MB, extensions: types[type] ?? [], olderThanDays: age, sort, search: useDeferredValue(search) };
   const { data, error } = useLoad(
     async () => {
       const parts = await Promise.all(Array.from({ length: pages }, (_, i) => api.largeFiles({ ...query, offset: i * PAGE, limit: PAGE })));
       return { total: parts[0]!.total, bytes: parts[0]!.bytes, items: parts.flatMap((p) => p.items) };
     },
     JSON.stringify([query, pages]),
+    true,
   );
   const box = useRef<HTMLDivElement>(null);
   const items = data?.items ?? [];
@@ -120,6 +115,7 @@ function List({ scanId }: { scanId: string }) {
           {picked.size > 0 && `. ${count(picked.size)} selected, ${bytes(total)}`}
         </span>
         <div className="flex gap-2">
+          {picked.size > 0 && <Button variant="quiet" onClick={() => setPicked(new Map())}>Clear selection</Button>}
           {data && items.length < data.total && <Button onClick={() => setPages(pages + 1)}>Show more</Button>}
           <Button variant="primary" disabled={picked.size === 0} onClick={() => void review("analysis", { scanId, action: "recycleBin", selections: [{ groupId: "files", only: [...picked.keys()], except: [] }] })}>
             Move to Recycle Bin

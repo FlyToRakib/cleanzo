@@ -33,7 +33,7 @@ function useTheme() {
 }
 
 export function App() {
-  const { page, go, notice, notify, setTheme } = useApp();
+  const { page, go, notice, notify, setTheme, touch } = useApp();
   const main = useRef<HTMLElement>(null);
   useTheme();
   useEffect(() => {
@@ -41,6 +41,11 @@ export function App() {
     const stop = connect();
     return () => void stop.then((f) => f());
   }, [setTheme]);
+  // Coming back from another program: apps may have closed, space and drives may have changed.
+  useEffect(() => {
+    window.addEventListener("focus", touch);
+    return () => window.removeEventListener("focus", touch);
+  }, [touch]);
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0;
   }, [page]);
@@ -69,7 +74,7 @@ export function App() {
       </nav>
       <main ref={main} className="min-w-0 flex-1 overflow-y-auto px-8 py-7">
         <div className="mx-auto max-w-5xl">
-          {notice && <Notice onClose={() => notify(null)}>{notice}</Notice>}
+          {notice && <Notice tone={notice.tone} onClose={() => notify(null)}>{notice.text}</Notice>}
           {page === "overview" && <Overview />}
           {(page === "smart" || page === "deep" || page === "leftovers") && <Clean key={page} kind={page} />}
           {page === "analyzer" && <Analyzer />}

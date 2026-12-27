@@ -23,7 +23,11 @@ export function Treemap({ tiles }: { tiles: Tile[] }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const shown = tiles.filter((t) => t.bytes > 0).slice(0, MAX_TILES);
+  const sized = tiles.filter((t) => t.bytes > 0);
+  const rest = sized.slice(MAX_TILES);
+  const shown = sized.slice(0, MAX_TILES);
+  // Leaving the small ones out would make everything else look bigger than it is.
+  if (rest.length > 0) shown.push({ key: "rest", name: `${rest.length} smaller items`, bytes: rest.reduce((a, t) => a + t.bytes, 0) });
   const root = treemap<{ children?: Tile[] } | Tile>().size([width, HEIGHT]).paddingInner(3)(
     hierarchy<{ children?: Tile[] } | Tile>({ children: shown }).sum((d) => ("bytes" in d ? d.bytes : 0)),
   );

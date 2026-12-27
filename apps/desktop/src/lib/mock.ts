@@ -42,9 +42,9 @@ const leftovers = [
 const groupsOf = (kind: string) => (kind === "leftovers" ? leftovers : kind === "deep" ? deep : smart);
 
 const folders = ["Users", "Program Files", "Windows", "Games", "Program Files (x86)", "ProgramData", "dev", "Recovery"].map((name, i) => ({
-  id: i + 1, name, bytes: [214, 96, 41, 38, 22, 14, 9, 1][i]! * GB, allocated: [214, 96, 41, 38, 22, 14, 9, 1][i]! * GB, files: 12000 * (8 - i), folders: 900 * (8 - i), hasChildren: i < 6,
+  id: i + 1, name, bytes: [214, 96, 41, 38, 22, 14, 9, 1][i]! * GB, allocated: [214, 96, 41, 38, 22, 14, 9, 1][i]! * GB, files: 12000 * (8 - i), folders: 900 * (8 - i), hasChildren: i < 6, change: [6.2, 0, -1.5, 21, 0, 0.3, 2, 0][i]! * GB,
 }));
-const root = { id: 0, name: "C:\\", bytes: 437 * GB, allocated: 429 * GB, files: 1_204_331, folders: 180_224, hasChildren: true };
+const root = { id: 0, name: "C:\\", bytes: 437 * GB, allocated: 429 * GB, files: 1_204_331, folders: 180_224, hasChildren: true, change: 28 * GB };
 const files = Array.from({ length: 60 }, (_, i) => ({
   id: i, name: ["trip-footage.mp4", "windows11.iso", "archive-2023.zip", "dataset.csv", "podcast-raw.wav", "hiberfil.sys"][i % 6]!.replace(".", i > 5 ? `-${i}.` : "."),
   folder: ["C:\\Users\\sam\\Videos", "C:\\Users\\sam\\Downloads", "D:\\Backup", "D:\\Work", "D:\\Audio", "C:\\"][i % 6]!,
@@ -60,7 +60,15 @@ let held: QuarantineEntry[] = [
   { id: "a".repeat(32), batchId: "b".repeat(32), originalPath: "C:\\Users\\sam\\AppData\\Roaming\\obs-studio", bytes: 84 * MB, isDir: true, reason: "Leftover from OBS Studio", createdMs: now - 2 * DAY, expiresMs: now + 5 * DAY, state: "held" },
   { id: "c".repeat(32), batchId: "d".repeat(32), originalPath: "C:\\Users\\sam\\AppData\\Roaming\\vlc", bytes: 3 * MB, isDir: true, reason: "Leftover from VLC media player", createdMs: now - 9 * DAY, expiresMs: now - 2 * DAY, state: "held" },
 ];
-let settings: Settings = { theme: "system", tempAgeDays: 7, quarantineDays: 7, quarantineCapMb: 2048, historyDays: 90, keepCacheInQuarantine: false };
+let settings: Settings = { theme: "system", tempAgeDays: 7, quarantineDays: 7, quarantineCapMb: 2048, historyDays: 90, keepCacheInQuarantine: false, keepScans: true };
+let saved = [
+  { id: "scan-analysis", root: "C:\\", finishedMs: now - 2 * DAY, bytes: 437 * GB, files: 1_204_331, storedBytes: 14 * MB, connected: true },
+  { id: "scan-old", root: "E:\\Archive", finishedMs: now - 40 * DAY, bytes: 88 * GB, files: 20_113, storedBytes: 1 * MB, connected: false },
+];
+/** Tests switch this off to see the first run. */
+export const forgetSaved = () => (saved = []);
+let broken = false;
+export const breakDatabase = () => (broken = true);
 let exclusions = [{ id: 1, path: "C:\\Users\\sam\\AppData\\Local\\Temp\\render-jobs" }];
 const history = [
   { id: 2, atMs: now - 3 * DAY, title: "Cleaned", detail: "Old temporary files, DirectX shader cache", removedCount: 6120, removedBytes: 2.1 * GB, skippedCount: 14, freeDelta: 2.0 * GB },
@@ -99,9 +107,10 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
         volumes: [
           { id: "v1", mount: "C:\\", label: "Windows", fileSystem: "NTFS", totalBytes: 476 * GB, freeBytes: 39 * GB, isSystem: true, supportsCleanup: true },
           { id: "v2", mount: "D:\\", label: "Data", fileSystem: "NTFS", totalBytes: 1863 * GB, freeBytes: 1204 * GB, isSystem: false, supportsCleanup: true },
+          { id: "v3", mount: "G:\\", label: "Camera", fileSystem: "exFAT", totalBytes: 465 * GB, freeBytes: 286 * GB, isSystem: false, supportsCleanup: false },
         ],
         recycleBin: { items: 214, bytes: 5.2 * GB }, quarantineBytes: held.reduce((a, h) => a + h.bytes, 0), quarantineCount: held.length,
-        lastCleanup: history[0], lastScan: null, mutationDisabled: null, appVersion: "0.1.0",
+        lastCleanup: history[0], lastScan: null, mutationDisabled: broken ? "Cleaning is off because the safety journal could not be opened: the database failed its integrity check." : null, appVersion: "0.1.0",
       };
     case "get_disk_health":
       return [
@@ -110,6 +119,18 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
       ];
     case "start_scan":
       return runJob(`scan:${args.kind as ScanKind}`, "Checking known cache locations", `scan-${args.kind as string}`, null);
+    case "get_running_jobs":
+      return [];
+    case "get_saved_scans":
+      return saved;
+    case "open_scan":
+      return args.id;
+    case "delete_scans":
+      saved = [];
+      return;
+    case "repair":
+      broken = false;
+      return "Cleaning is on again. Your settings and excluded folders were kept.";
     case "cancel_job":
       return void cancelled.add(args.jobId as string);
     case "get_scan_summary": {
@@ -120,7 +141,7 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
       return { total: 8412, items: Array.from({ length: 200 }, (_, i) => ({ id: (args.offset as number) + i, path: `C:\\Users\\sam\\AppData\\Local\\Temp\\setup-${i}\\payload-${i}.tmp`, bytes: (200 - i) * MB, modifiedMs: now - (i + 8) * DAY })) };
     case "get_analysis":
       return {
-        scanId: args.scanId, root: "C:\\", bytes: root.bytes, allocated: root.allocated, files: root.files, folders: root.folders, inaccessible: 41, linksSkipped: 86, cloudOnly: 1290, hardLinkBytes: 8 * GB, elapsedMs: 21400, cancelled: false,
+        scanId: args.scanId, root: "C:\\", bytes: root.bytes, allocated: root.allocated, files: root.files, folders: root.folders, inaccessible: 41, linksSkipped: 86, cloudOnly: 1290, hardLinkBytes: 8 * GB, elapsedMs: 21400, cancelled: false, finishedMs: now - 2 * DAY, previousMs: now - 9 * DAY, cleanedSince: false,
         types: [["Apps and libraries", 128], ["Video", 96], ["Data and packs", 81], ["Images", 44], ["Disk images", 31], ["Archives", 24], ["Documents", 9], ["Other", 24]].map(([name, gb]) => ({ name, bytes: (gb as number) * GB, files: 1000 })),
       };
     case "get_folder": {
@@ -145,13 +166,14 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
         return { title: g?.title ?? "Chosen files", itemCount: n, bytes: g?.bytes ?? n * 700 * MB };
       });
       planned = { count: groups.reduce((a, g) => a + g.itemCount, 0), bytes: groups.reduce((a, g) => a + g.bytes, 0), action: r.action };
-      return { planId: "p1", digest: "sealed", action: r.action, itemCount: planned.count, bytes: planned.bytes, rejectedCount: 0, expiresMs: now + 900_000, groups };
+      return { planId: "p1", digest: "sealed", action: r.action, itemCount: planned.count, bytes: planned.bytes, rejectedCount: 0, expiresMs: now + 900_000, groups, paths: r.action === "recycleBin" ? r.selections.flatMap((s) => (s.only ?? []).map((i) => (s.groupId === "files" ? `${files[i]!.folder}\\${files[i]!.name}` : dups.find((d) => d.id === s.groupId)!.members[i]!.path))) : [] };
     }
     case "execute_plan":
       return runJob("cleanup", "Deleting", "job", planned.count);
     case "get_report":
       return {
         action: planned.action, finishedMs: now, removedCount: planned.count - 3, removedBytes: planned.bytes, skippedCount: 3, failedCount: 0, freeBefore: 39 * GB, freeAfter: 39 * GB + (planned.action === "deletePermanently" ? planned.bytes : 0), cancelled: false,
+        nextScanId: planned.action === "recycleBin" ? "scan-next" : null,
         reasons: [{ reason: "In use by another program", count: 3, example: "C:\\Users\\sam\\AppData\\Local\\Temp\\app\\lock.tmp" }],
       };
     case "prepare_empty_bin":

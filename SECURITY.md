@@ -14,7 +14,8 @@ to make Cleanzo change a file it should not is a security problem.
 | A compromised interface | Commands accept opaque IDs only. Plans are sealed, expire, and run once. No file, shell or network access is granted to the web view. |
 | A bad cleanup rule | Rules only suggest. They cannot use absolute paths, parent folders or commands, and the compiled policy requires a known cache folder. |
 | Crash or power loss | Intent is saved before each change. On start, open records are settled; nothing resumes by itself. |
-| A damaged journal | Cleaning turns off. The damaged file is kept. |
+| A damaged journal | Cleaning turns off until the user chooses Repair. Repair keeps the damaged file and takes settings, exclusions and quarantined items back from their own copies. |
+| A damaged or outdated saved scan | It is checked by hash and ignored if damaged. Files picked from it are verified again, like any other. |
 | A file the Recycle Bin cannot hold | The deletion is refused before it starts, and the result is confirmed. |
 
 Cleanzo runs as a normal user. It never asks for administrator rights, ends programs, takes

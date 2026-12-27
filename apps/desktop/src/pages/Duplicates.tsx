@@ -19,7 +19,7 @@ export function Duplicates() {
       <Header title="Duplicates" actions={id && !job && <Button onClick={() => useApp.setState((s) => ({ scans: { ...s.scans, duplicates: undefined } }))}>Scan another</Button>}>
         Files over 1 MB with exactly the same content. At least one copy always stays, and it is compared again byte for byte first.
       </Header>
-      {job ? <ScanProgress job={job} /> : id ? <Groups key={id} scanId={id} /> : <SourcePicker onPick={(r) => void scan("duplicates", [r])} />}
+      {job ? <ScanProgress job={job} /> : id ? <Groups key={id} scanId={id} /> : <SourcePicker changes onPick={(r) => void scan("duplicates", [r])} />}
     </>
   );
 }
@@ -53,7 +53,7 @@ function Groups({ scanId }: { scanId: string }) {
         <p className="nums text-muted">
           {plural(data.totalGroups, "set")} of duplicates, up to {bytes(data.reclaimable)} to free
         </p>
-        <Button variant="quiet" onClick={suggest}>Select all but the oldest copy</Button>
+        <Button variant="quiet" onClick={suggest}>Select all but the oldest copy{data.groups.length < data.totalGroups && " in the sets shown"}</Button>
       </div>
       <div className="space-y-3">
         {data.groups.map((g) => (

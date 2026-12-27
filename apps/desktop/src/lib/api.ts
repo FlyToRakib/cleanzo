@@ -16,6 +16,7 @@ import type { PlanPreview } from "./bindings/PlanPreview";
 import type { PlanRequest } from "./bindings/PlanRequest";
 import type { QuarantineEntry } from "./bindings/QuarantineEntry";
 import type { RecycleBinInfo } from "./bindings/RecycleBinInfo";
+import type { SavedScan } from "./bindings/SavedScan";
 import type { ScanKind } from "./bindings/ScanKind";
 import type { ScanSummary } from "./bindings/ScanSummary";
 import type { Settings } from "./bindings/Settings";
@@ -36,10 +37,21 @@ export async function onJob(handler: (p: JobProgress) => void): Promise<() => vo
   return listen<JobProgress>("job", (e) => handler(e.payload));
 }
 
+/** The user tried to close the window while files are being changed. */
+export async function onBusy(handler: () => void): Promise<() => void> {
+  if (!inApp) return () => undefined;
+  return listen("busy", handler);
+}
+
 export const api = {
   dashboard: () => invoke<Dashboard>("get_dashboard"),
   diskHealth: () => invoke<DiskHealth[]>("get_disk_health"),
   startScan: (kind: ScanKind, roots: string[] = []) => invoke<string>("start_scan", { kind, roots }),
+  runningJobs: () => invoke<JobProgress[]>("get_running_jobs"),
+  savedScans: () => invoke<SavedScan[]>("get_saved_scans"),
+  openScan: (id: string) => invoke<string>("open_scan", { id }),
+  deleteScans: () => invoke<void>("delete_scans"),
+  repair: () => invoke<string>("repair"),
   cancel: (jobId: string) => invoke<void>("cancel_job", { jobId }),
   summary: (scanId: string) => invoke<ScanSummary>("get_scan_summary", { scanId }),
   items: (scanId: string, groupId: string, offset: number, limit: number) =>
